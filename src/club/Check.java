@@ -53,6 +53,36 @@ public class Check {
         b=new Bout();
         run(b,'g','l',80);
         assert b.top==-1 && Math.abs(b.edge)<.001;
+        for(int dir:new int[]{-1,1}){
+            b=new Bout();
+            Bout.Frame drive=new Bout.Frame(key(dir>0?'i':'y').keys(),0,0,dir,0);
+            for(int t=0;t<60 && b.top<0;t++)b.tick(drive,key(' '));
+            System.out.println(b.call+" "+b.body[1].balance);
+            assert b.position(0)==Bout.Position.LIFT && b.position(1)==Bout.Position.AIR;
+            run(b,' ',' ',13);
+            assert b.roll*dir>55 && b.near==0;
+            run(b,' ','m',1);
+            assert b.position(1)==Bout.Position.BRIDGE;
+        }
+        b=new Bout();
+        run(b,'m','j',6);
+        assert b.position(0)==Bout.Position.SHOT && b.position(1)==Bout.Position.SPRAWL;
+        b=new Bout(); b.control(0); b.roll=99;
+        run(b,'m',' ',5);
+        assert b.position(0)==Bout.Position.COVER && b.position(1)==Bout.Position.FLAT;
+        b=new Bout(); b.control(0);
+        for(int t=0;t<50 && b.top==0;t++)run(b,' ',',',1);
+        assert b.position(1)==Bout.Position.SWITCH && b.position(0)==Bout.Position.ROLLED;
+        run(b,' ',' ',11);
+        assert b.position(0)==Bout.Position.BELLY && b.position(1)==Bout.Position.RIDE;
+        run(b,'m',' ',27);
+        assert b.position(0)==Bout.Position.RISE && b.position(1)==Bout.Position.RELEASE;
+        b=new Bout();
+        Bout.Frame circle=new Bout.Frame(key('i').keys(),0,0,1,0);
+        while(b.top<0 && b.ticks<60)b.tick(circle,key(' '));
+        assert b.action==Bout.Action.THROW;
+        run(b,' ','m',13);
+        assert Math.abs(b.roll)<55 && b.near==0;
         System.out.println("Bout checks passed");
     }
 }

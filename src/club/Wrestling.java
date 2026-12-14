@@ -6,6 +6,7 @@ import java.util.*;
 import org.bukkit.*;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Pose;
 import org.bukkit.event.*;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.player.*;
@@ -16,7 +17,8 @@ public final class Wrestling extends JavaPlugin implements Listener {
     static final String CHANNEL="club:wrestle";
     static final class State {
         int mask, last, cooldown;
-        float yaw;
+        double yaw;
+        Pose pose;
         Match match;
     }
     static final class Match {
@@ -48,14 +50,14 @@ public final class Wrestling extends JavaPlugin implements Listener {
     }
     void enter(Player p){
         State s=new State();
-        s.yaw=p.getYaw();
+        s.yaw=Math.toRadians(p.getYaw());
         s.cooldown=clock+50;
         states.put(p,s);
         p.setGameMode(out(p)?GameMode.SPECTATOR:GameMode.ADVENTURE);
         p.setCollidable(false);
         p.setCanPickupItems(false);
         p.setFoodLevel(20);
-        p.sendMessage("§6Wrestling §f• Face a nearby rival and hold a leverage key. YUI high / GHJKL middle / NM, low. /wrestle for leaders.");
+        p.sendMessage("§6Wrestling §f• Face a nearby rival and hold a leverage key. YUI shoulders / GHJKL hips / NM, knees. /wrestle for leaders.");
     }
     @EventHandler public void join(PlayerJoinEvent e){ enter(e.getPlayer()); }
     @EventHandler public void quit(PlayerQuitEvent e){
@@ -109,15 +111,50 @@ public final class Wrestling extends JavaPlugin implements Listener {
         var input=p.getCurrentInput();
         double f=(input.isForward()?1:0)-(input.isBackward()?1:0);
         double r=(input.isRight()?1:0)-(input.isLeft()?1:0);
-        double theta=angle(p,axis), c=Math.cos(theta), s=Math.sin(theta);
         State st=states.get(p);
-        double change=Math.toRadians(p.getYaw()-st.yaw);
-        st.yaw=p.getYaw();
-        return new Bout.Frame(st.mask,theta,Bout.clip(f*c-r*s,1),Bout.clip(r*c+f*s,1),Math.sin(change));
+        double yaw=Math.atan2(-axis.getX(),axis.getZ());
+        double change=st.pose==null?0:Math.sin(yaw-st.yaw);
+        st.yaw=yaw;
+        // WASD is always relative to the contact line, even while looking at the sky.
+        return new Bout.Frame(st.mask,0,f,r,change);
+    }
+    void pose(Player p,Bout.Position position){
+        State st=states.get(p);
+        Pose target=position.horizontal()?Pose.SWIMMING:Pose.SNEAKING;
+        if(st.pose!=target){
+            p.setPose(target,true);
+            st.pose=target;
+        }
+    }
+    void unlock(Player p){
+        State s=states.get(p);
+        if(s!=null && s.pose!=null){
+            p.setPose(Pose.STANDING,false);
+            s.pose=null;
+        }
+    }
+    @Override public void onDisable(){
+        states.keySet().forEach(this::unlock);
+    }
+    // Snapshots include both bodies so bystanders see the same turn as the two wrestlers.
+    String snapshot(){
+        StringJoiner all=new StringJoiner(",","[","]");
+        for(Match m:active){
+            Bout b=m.bout;
+            for(int i=0;i<2;i++){
+                Player p=m.pair[i];
+                int yaw=(int)Math.round(Math.toDegrees(Math.PI-states.get(p).yaw));
+                all.add("["+p.getEntityId()+",\""+b.position(i)+"\","+yaw+","+(int)b.roll+","
+                    +(int)(100*b.body[i].reach)+","+(int)(100*b.progress())+","+b.direction+"]");
+            }
+        }
+        return all.toString();
     }
     void move(Player p,Vector axis,Bout b,int i,double distance,Bout.Frame input){
+        pose(p,b.position(i));
         Bout.Body mine=b.body[i], other=b.body[1-i];
-        double spring=(distance-(b.top<0?1.34:.95))*.29;
+        double target=b.top<0?1.34:Math.abs(b.roll)>=55?1.12:1.24;
+        double spring=(distance-target)*.29;
         double push=(mine.force-other.force)*.052+input.forward()*.085;
         double turn=(mine.twist+other.twist)*.038+input.strafe()*.10;
         Vector v=axis.clone().multiply(Bout.clip(spring+push,.33));
@@ -164,6 +201,7 @@ public final class Wrestling extends JavaPlugin implements Listener {
         active.remove(m);
         for(Player p:m.pair){
             State s=states.get(p);
+            unlock(p);
             s.match=null; s.mask=0; s.cooldown=clock+80;
         }
     }
@@ -198,30 +236,34 @@ public final class Wrestling extends JavaPlugin implements Listener {
     }
     String hud(Player p,State s){
         if(out(p))return "OUT  /  Spectating until round reset";
-        if(s.match==null)return s.cooldown>clock?"Resetting stance…":"Face a rival • Hold to engage\nY U I   high     G H J K L   waist     N M ,   low";
+        if(s.match==null)return s.cooldown>clock?"Resetting stance…":"Face a rival • Hold to engage\nY U I   shoulders     G H J K L   hips     N M ,   knees";
         Match m=s.match;
         Bout b=m.bout;
         int i=m.pair[0]==p?0:1;
         Bout.Body me=b.body[i];
         String role=b.top<0?"NEUTRAL":b.top==i?"TOP":"BOTTOM";
-        return role+"   "+b.points[i]+" : "+b.points[1]+"   "+m.pair[1-i].getName()+"   "+(b.ticks>=2400?"OT":(2400-b.ticks+19)/20+"s")
+        return role+" • "+b.position(i)+"   "+b.points[i]+" : "+b.points[1-i]+"   "+m.pair[1-i].getName()+"   "+(b.ticks>=2400?"OT":(2400-b.ticks+19)/20+"s")
             +"\nBase "+(int)(me.balance*100)+"%   Gas "+(int)(me.energy*100)+"%   "
             +(b.top<0?"Control "+(int)((i==0?1:-1)*b.edge*100/24)+"%":
-                "Tilt "+(int)b.roll+"°   NF "+Math.min(4,b.near/20)+"   PIN "+b.flat+"/40")
-            +"\n"+(b.ticks-b.calledAt<28?b.call:b.top<0?"Drive and circle":b.top==i?"Turn wide → settle center":"Post low or rotate out");
+                "Turn "+(int)b.roll+"   NF "+Math.min(4,b.near/20)+"   PIN "+b.flat+"/40")
+            +"\n"+(b.flat>0?(b.top==i?"Hold center • keep pressure":"M + S • bridge against pressure"):b.ticks-b.calledAt<28?b.call:b.top<0?"A/D + wide high tie to throw":b.top==i?"Turn wide → settle center":"Post low or rotate out");
     }
     void step(){
         clock++;
         for(State s:states.values())if(clock-s.last>9)s.mask=0;
         for(Player p:states.keySet())if(ready(p) && states.get(p).mask!=0)engage(p);
         for(Match m:List.copyOf(active))simulate(m);
-        if(clock%4==0)states.forEach((p,s)->{
+        if(clock%2!=0)return;
+        String poses=snapshot();
+        states.forEach((p,s)->{
             String message=hud(p,s)+"\n\n"+leaders;
             if(s.match!=null){
                 Bout b=s.match.bout;
                 Bout.Body me=b.body[s.match.pair[0]==p?0:1];
                 message+="\t"+(int)(100*me.side/me.base)+" "+(int)(100*me.lean/me.base)+" "+b.flat;
             }
+            if(s.match==null)message+="\t";
+            message+="\t"+poses;
             p.sendPluginMessage(this,CHANNEL,message.getBytes(StandardCharsets.UTF_8));
         });
     }

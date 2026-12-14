@@ -1,4 +1,4 @@
-# WrestlingMod
+# WrestlingMod 1.1
 
 Open-world folkstyle for the TigerCraft classroom browser and Paper 1.21.11. Two players can tie up anywhere with clear sight and solid footing. Up to ten pairs can wrestle independently in a 20-player session.
 
@@ -17,14 +17,35 @@ Keep WASD on your left hand and put your right middle finger on J. A row selects
 | Left outside | Left | Center | Right | Right outside | Contact |
 | --- | --- | --- | --- | --- | --- |
 | | Y | U | I | | Shoulders • long turning lever, narrower base |
-| G | H | J | K | L | Waist • steer wide or drive straight |
-| | N | M | , | | Hips • lower the center, post or settle |
+| G | H | J | K | L | Hips • steer wide or drive straight |
+| | N | M | , | | Knees • lower the center, post or settle |
 
-**First drill** — Have a partner stand still. Face them, hold M until the three-point takedown, then reach with I or Y. Follow their rotation with your view. Once tilt passes 55°, switch to M for centered pressure. Keep both shoulders down until the gold ring closes. If you stay wide you can collect back points but cannot complete the pin.
+**Hands off the mouse** — Face a nearby opponent before the tie. From first contact until the whistle the view automatically tracks the other wrestler. W drives toward them, S creates space and A/D circle even when you are facing skyward. The camera switches to first person, then restores the previous perspective and returns to a level view after release. Spectators keep free look.
+
+**Throw drill** — Circle right with D and reach to the right shoulder with I. Mirror with A and Y. The hips row also transfers rotation through an outside tie. Build rotation in one direction while the opponent loses balance. A successful throw scores a single three-point takedown. The defender can hold M during flight to land closer to their base. Back points cannot accrue in flight.
+
+**First drill** — Have a partner stand still. Face them, hold M until the three-point takedown, then reach with I or Y. Follow their rotation with your view. Once tilt passes 55, switch to M for centered pressure. Keep both shoulders down until the gold ring closes. If you stay wide you can collect back points but cannot complete the pin.
 
 **Second drill** — Start underneath. Match the attacker's local reach to cancel rotation. Try M and back away while they reach wide for an escape. If the pressure comes off, rotate with N or comma for a reversal. From neutral, step across with A or D and reach on that side. A square opponent with a low base is harder to move.
 
-Watch the balance dot. Up is toward your opponent, sideways is across the line of contact. Orange means your weight is nearing the edge of your base. Gas measures remaining effort. Colored particles show each player's modeled center in the world. Turns and pins use physics and HUD feedback. The Minecraft avatar stays upright.
+Watch the balance dot. Up is toward your opponent, sideways is across the line of contact. Orange means your weight is nearing the edge of your base. Gas measures remaining effort. Colored particles show each player's modeled center in the world. Turns and pins use physics and HUD feedback. Paper locks the crouching or swimming pose for the contact state. TigerCraft rotates the skin and moves the limbs for each role. This is a visual lift and roll around the contact line. The server keeps the players on the terrain instead of launching them into the air.
+
+## What each wrestler sees
+
+| Situation | Body and view |
+| --- | --- |
+| Stance / tie | Crouch facing the opponent, eyes just below standing height |
+| Shot / sprawl | Shooter drops and looks up. Defender stretches out and looks down |
+| Load / lift / air | Circle into the tie. The thrower tracks the lift and landing. The receiver rises through an arc and rotates toward the ceiling |
+| Drive / land | Follow the opponent to the ground and descend into the ride |
+| Ride / base | Top looks down over the opponent. Bottom posts and looks forward from knee height |
+| Belly / turn / side | Swim pose low on the front, then roll toward the exposed side while the attacker follows the turn |
+| Back / bridge | Look up from the mat, or raise a hip and turn the head to fight the count |
+| Cover / flat | Top faces down. Both shoulders flat puts the bottom camera straight up |
+| Switch / rolled | Counter-rotate into reversed roles |
+| Rise / release | Recover to a neutral crouch as control breaks |
+
+The HUD uses a signed turn meter from −100 to +100. At 55 the back is exposed. At 88 the model reaches a full face-up turn. The pin count also requires centered pressure.
 
 ## Scoring and round rules
 
@@ -34,7 +55,7 @@ Watch the balance dot. Up is toward your opponent, sideways is across the line o
 | Get free from bottom | 1 |
 | Take control directly from bottom | 2 |
 | Expose the back for 2 / 3 / 4 seconds | 2 / 3 / 4 once the turn ends |
-| Settle at 88° or more with dominant centered pressure for 40 consecutive ticks | Pin and elimination until reset |
+| Settle at 88 or more with dominant centered pressure for 40 consecutive ticks | Pin and elimination until reset |
 | Lead by 15 after exposure ends | Technical fall |
 | Two minutes | Decision or sudden victory on the next lead |
 
@@ -42,9 +63,9 @@ This is a classroom adaptation. It uses one continuous period, no weight classes
 
 ## Implementation and verification
 
-The browser sends an unsigned two-byte big-endian mask over `club:wrestle`. Bits 0–10 follow `yuighjklnm,`. Changes send immediately, holds refresh every 150 ms and Paper drops stale input after nine ticks. The client supplies no target, force, score or outcome. The return payload contains HUD text and optional tab-separated balance coordinates and pin ticks.
+The browser sends an unsigned two-byte big-endian mask over `club:wrestle`. Bits 0–10 follow `yuighjklnm,`. Changes send immediately, holds refresh every 150 ms and Paper drops stale input after nine ticks. The client supplies no target, force, score or outcome. The 10 Hz return payload contains HUD text, optional balance and pin metrics, and a JSON list of active bodies separated from the metrics by a tab. Each row is [entity ID, position name, heading in Mineflayer degrees, signed exposure, reach percent, transition percent, turn direction].
 
-At 20 Hz, Paper projects WASD into the line joining the players and its tangent. A damped spring integrates each center relative to the feet. Stance, lateral reach and displacement alter balance. Facing, yaw rate, drive, fatigue and moment arm feed control and roll. The contact spring and tangential velocity move both players in the world. The model uses equal mass and one signed roll axis. Tune coefficients in [Bout.java](src/club/Bout.java).
+At 20 Hz, Paper uses WASD along the line joining the players and its tangent. Turn speed comes from the changing contact line. A damped spring integrates each center relative to the feet. Stance, lateral reach and displacement alter balance. Facing, yaw rate, drive, fatigue and moment arm feed control and roll. The contact spring and tangential velocity move both players in the world. The model uses equal mass and one signed roll axis. Tune coefficients in [Bout.java](src/club/Bout.java).
 
 Build with JDK 21, zip and a bootstrapped Paper 1.21.11 server using `bash build.sh /path/to/paper/libraries`. Set ECJ to an absolute Eclipse compiler JAR path if javac is unavailable. The build runs [deterministic checks](src/club/Check.java) with assertions enabled before packaging. After changing the JAR, refresh the TigerCraft commit and SHA-256 pin.
 

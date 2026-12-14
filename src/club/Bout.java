@@ -47,6 +47,53 @@ public final class Bout {
     double edge, roll, spin, rebound;
     String call="Neutral", finish="";
     int calledAt;
+    enum Action { NONE, THROW, FINISH, SWITCH, STAND }
+    enum Position {
+        STANCE, TIE, SHOT, SPRAWL, LOAD, LIFT, AIR, DRIVE, LAND,
+        RIDE, BASE, BELLY, TURN, SIDE, BACK, BRIDGE, COVER, FLAT,
+        SWITCH, ROLLED, RISE, RELEASE;
+        boolean horizontal(){
+            return switch(this){
+                case SPRAWL, AIR, LAND, BELLY, SIDE, BACK, BRIDGE, COVER, FLAT, ROLLED -> true;
+                default -> false;
+            };
+        }
+    }
+    Action action=Action.NONE;
+    int animation, duration, actor, direction;
+    double[] winding={0,0};
+
+    void transition(Action next,int i,int length,double sign){
+        actor=i;
+        direction=sign<0?-1:1;
+        action=next;
+        duration=animation=length;
+    }
+    double progress(){ return animation==0?0:1-(double)animation/duration; }
+    Position position(int i){
+        boolean mover=i==actor;
+        if(animation>0)return switch(action){
+            case THROW -> mover?Position.LIFT:Position.AIR;
+            case FINISH -> mover?Position.DRIVE:Position.LAND;
+            case SWITCH -> mover?Position.SWITCH:Position.ROLLED;
+            case STAND -> mover?Position.RISE:Position.RELEASE;
+            default -> Position.STANCE;
+        };
+        Body me=body[i], other=body[1-i];
+        if(top<0){
+            if(Math.abs(winding[i])>2.5)return Position.LOAD;
+            if(me.level<-.38)return Position.SHOT;
+            if(other.level<-.45 && me.force>.24 && me.level>=0)return Position.SPRAWL;
+            return me.force>.05?Position.TIE:Position.STANCE;
+        }
+        double tilt=Math.abs(roll);
+        if(top==i)return tilt>=55?Position.COVER:Math.abs(me.twist)>.22?Position.TURN:Position.RIDE;
+        if(flat>0)return Position.FLAT;
+        if(tilt>=55 && me.force>.32)return Position.BRIDGE;
+        if(tilt>=75)return Position.BACK;
+        if(tilt>=22)return Position.SIDE;
+        return recovery>0 || rebound>1 || me.force>.26?Position.BASE:Position.BELLY;
+    }
     boolean nearPaid;
 
     void score(int i,int amount,String name) {
@@ -58,6 +105,7 @@ public final class Bout {
         top=i;
         roll=spin=edge=rebound=0;
         near=flat=recovery=quiet=0;
+        winding[0]=winding[1]=0;
         nearPaid=false;
     }
     void end(int i,String reason) { winner=i; finish=reason; }
@@ -67,12 +115,24 @@ public final class Bout {
         ticks++;
         body[0].load(a); body[1].load(b);
         body[0].integrate(body[1],a); body[1].integrate(body[0],b);
-        if(top<0) {
-            edge=clip(edge*.975+body[0].attack(body[1])-body[1].attack(body[0]),40);
+        if(animation>0 && --animation==0)action=Action.NONE;
+        if(action==Action.THROW){
+            // During flight neither side can score back points. A low post reduces exposure on landing.
+            if(animation==1){
+                Body defender=body[1-top];
+                roll=direction*(68-35*defender.force*Math.max(0,-defender.level));
+            }
+        } else if(top<0) {
+            wind(0,a); wind(1,b);
+            double torqueLead=(Math.abs(winding[0])*(1-body[1].balance)-Math.abs(winding[1])*(1-body[0].balance))*.35;
+            edge=clip(edge*.975+torqueLead+body[0].attack(body[1])-body[1].attack(body[0]),40);
             if(Math.abs(edge)>=24) {
                 int i=edge>0?0:1;
-                score(i,3,"Takedown");
+                boolean launch=Math.abs(winding[i])>4 && body[1-i].balance<.78;
+                double sign=launch?winding[i]:body[i].twist;
+                score(i,3,launch?"Throw":"Takedown");
                 control(i);
+                transition(launch?Action.THROW:Action.FINISH,i,launch?14:6,sign);
             }
         } else {
             ride(top==0?b:a);
@@ -85,6 +145,12 @@ public final class Bout {
         int lead=points[0]-points[1];
         if(Math.abs(lead)>=15 && near==0) end(lead>0?0:1,"Technical fall");
         else if(ticks>=2400 && lead!=0) end(lead>0?0:1,ticks==2400?"Decision":"Sudden victory");
+    }
+    void wind(int i,Frame input){
+        Body b=body[i];
+        // Build signed angular impulse only by circling WITH an off-center upper tie.
+        double arm=b.reach*input.strafe>0 && b.level>-.2 ? b.twist*(.8+.45*b.level) : 0;
+        winding[i]=winding[i]*.89+arm;
     }
     void ride(Frame bottomFrame) {
         int bottom=1-top;
@@ -125,8 +191,8 @@ public final class Bout {
         if(Math.abs(roll)<43 && quiet==0){
             recovery=Math.max(0,recovery+(Math.abs(d.reach)<.45 && post+.38*Math.max(0,-bottomFrame.forward)>cover+.32?1:-2));
             rebound=Math.max(0,rebound*.975+Math.abs(d.twist)*(1-.55*d.level)-cover*.82-.16);
-            if(rebound>12){ score(bottom,2,"Reversal"); control(bottom); }
-            else if(recovery>=27){ score(bottom,1,"Escape"); control(-1); }
+            if(rebound>12){ score(bottom,2,"Reversal"); control(bottom); transition(Action.SWITCH,bottom,10,d.twist); }
+            else if(recovery>=27){ score(bottom,1,"Escape"); control(-1); transition(Action.STAND,bottom,8,d.twist); }
         } else { recovery=0; rebound=0; }
     }
 }
