@@ -1,0 +1,11 @@
+name: WrestlingMod
+version: 1.0.0
+main: club.Wrestling
+api-version: '1.21'
+commands:
+  wrestle:
+    description: Show standings or reset the round
+    usage: /wrestle [reset]
+permissions:
+  wrestling.reset:
+    default: op

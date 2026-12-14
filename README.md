@@ -1,1 +1,51 @@
 # WrestlingMod
+
+Open-world folkstyle for the TigerCraft classroom browser and Paper 1.21.11. Two players can tie up anywhere with clear sight and solid footing. Up to ten pairs can wrestle independently in a 20-player session.
+
+## Start a round
+
+1. In [TigerCraft](https://github.com/SMalone16/mc-web-client2026/tree/wrestling) use the `wrestling` branch or a version of `tigercraft` containing its changes. Run `bash startup.sh --lab wrestling` or choose **16** in the picker. Start with a fresh session if an earlier plugin revision is pinned.
+2. Open the usual port 8080 link. Bring two players within 2.35 blocks. Face your opponent and hold a leverage key. Either player can initiate. You get 2.5 seconds of protection on join and four seconds after a bout.
+3. Use `/wrestle` for standings. Run `wrestle reset` in the Paper console to end current bouts without scoring them, bring everyone back to spawn and clear eliminations, including offline players. Season totals survive. A new launcher SESSION starts fresh.
+
+The [compiled plugin](dist/WrestlingMod.jar) needs the matching browser input handler for keyboard controls and the HUD. Use a dedicated session. This activity changes everyone to Adventure, blocks item use, pickups, drops, hunger and player combat, and makes pinned players spectators. It does not delete anyone's inventory. The launcher isolates wrestling from other activities.
+
+## Learn the pressure
+
+Keep WASD on your left hand and put your right middle finger on J. A row selects height. A column selects the side and distance from center. Hold a key for pressure. Release to recover. Chords average contact positions and consume more energy.
+
+| Left outside | Left | Center | Right | Right outside | Contact |
+| --- | --- | --- | --- | --- | --- |
+| | Y | U | I | | Shoulders • long turning lever, narrower base |
+| G | H | J | K | L | Waist • steer wide or drive straight |
+| | N | M | , | | Hips • lower the center, post or settle |
+
+**First drill** — Have a partner stand still. Face them, hold M until the three-point takedown, then reach with I or Y. Follow their rotation with your view. Once tilt passes 55°, switch to M for centered pressure. Keep both shoulders down until the gold ring closes. If you stay wide you can collect back points but cannot complete the pin.
+
+**Second drill** — Start underneath. Match the attacker's local reach to cancel rotation. Try M and back away while they reach wide for an escape. If the pressure comes off, rotate with N or comma for a reversal. From neutral, step across with A or D and reach on that side. A square opponent with a low base is harder to move.
+
+Watch the balance dot. Up is toward your opponent, sideways is across the line of contact. Orange means your weight is nearing the edge of your base. Gas measures remaining effort. Colored particles show each player's modeled center in the world. Turns and pins use physics and HUD feedback. The Minecraft avatar stays upright.
+
+## Scoring and round rules
+
+| Event | Result |
+| --- | --- |
+| Establish control from neutral | 3 |
+| Get free from bottom | 1 |
+| Take control directly from bottom | 2 |
+| Expose the back for 2 / 3 / 4 seconds | 2 / 3 / 4 once the turn ends |
+| Settle at 88° or more with dominant centered pressure for 40 consecutive ticks | Pin and elimination until reset |
+| Lead by 15 after exposure ends | Technical fall |
+| Two minutes | Decision or sudden victory on the next lead |
+
+This is a classroom adaptation. It uses one continuous period, no weight classes, referee starts, penalty sequence or out-of-bounds restarts. Physical separation beyond four blocks, a height gap over 1.65 blocks or blocked sight for 12 ticks ends the exchange. The bottom player gets an escape if applicable, the leader wins, and a tie is released. Disconnecting during a bout forfeits. Only a pin eliminates. Top three total individual points and best records (wins, then fewest losses, then points) appear on every connected TigerCraft HUD. Statistics use player UUIDs in the plugin config and update at bout completion.
+
+## Implementation and verification
+
+The browser sends an unsigned two-byte big-endian mask over `club:wrestle`. Bits 0–10 follow `yuighjklnm,`. Changes send immediately, holds refresh every 150 ms and Paper drops stale input after nine ticks. The client supplies no target, force, score or outcome. The return payload contains HUD text and optional tab-separated balance coordinates and pin ticks.
+
+At 20 Hz, Paper projects WASD into the line joining the players and its tangent. A damped spring integrates each center relative to the feet. Stance, lateral reach and displacement alter balance. Facing, yaw rate, drive, fatigue and moment arm feed control and roll. The contact spring and tangential velocity move both players in the world. The model uses equal mass and one signed roll axis. Tune coefficients in [Bout.java](src/club/Bout.java).
+
+Build with JDK 21, zip and a bootstrapped Paper 1.21.11 server using `bash build.sh /path/to/paper/libraries`. Set ECJ to an absolute Eclipse compiler JAR path if javac is unavailable. The build runs [deterministic checks](src/club/Check.java) with assertions enabled before packaging. After changing the JAR, refresh the TigerCraft commit and SHA-256 pin.
+
+For a classroom trial, verify chat and inventory release held keys, try opposite circles, break a count with a low post, reconnect a pinned player, and reset from console. Check simultaneous bouts on school hardware before a full class round.
