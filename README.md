@@ -1,4 +1,4 @@
-# WrestlingMod 1.2
+# WrestlingMod 1.3 — The flow of wrestling
 
 Open-world folkstyle for the TigerCraft classroom browser and Paper 1.21.11. Two players can tie up anywhere with clear sight and solid footing. Up to ten pairs can wrestle independently in a 20-player session.
 
@@ -8,7 +8,7 @@ Open-world folkstyle for the TigerCraft classroom browser and Paper 1.21.11. Two
 2. Open the usual port 8080 link. Left- or right-click a player within normal reach (up to three blocks from your eyes to their hitbox). Either player can start the match immediately. You get 2.5 seconds of protection on join and four seconds after a bout.
 3. Use `/wrestle` for standings. Run `wrestle reset` in the Paper console to end current bouts without scoring them, bring everyone back to spawn and clear eliminations, including offline players. Season totals survive. A new launcher SESSION starts fresh.
 
-The [compiled plugin](dist/WrestlingMod.jar) needs the matching browser input handler for keyboard controls and the HUD. Use a dedicated session. This activity changes everyone to Adventure, blocks item use, pickups, drops, hunger and player combat, and makes pinned players spectators. It does not delete anyone's inventory. The launcher isolates wrestling from other activities.
+The checked-in [compiled plugin](dist/WrestlingMod.jar) is the previous release until a 1.3 build is packaged. Rebuild before testing these controls. The plugin needs the matching browser input handler for keyboard controls and the HUD. Use a dedicated session. This activity changes everyone to Adventure, blocks item use, pickups, drops, hunger and player combat, and makes pinned players spectators. It does not delete anyone's inventory. The launcher isolates wrestling from other activities.
 
 ## Stay in the circle
 
@@ -16,25 +16,120 @@ Find a clear 13 × 13 space away from other matches. A temporary orange wool mat
 
 The black wool counts as in bounds. If the block under your feet is beyond the black circle, your opponent scores one point for your first exit and two more for your second. Your third exit forfeits the match. Each wrestler has a separate count. If both cross on the same tick, neither takes a penalty. After a stoppage, return to neutral at center for a one-second restart. The match clock pauses during countdowns. The mat disappears at the end and both players return to their starting locations.
 
-## Learn the pressure
+## Learn the controls: one keyboard, five states
 
-Keep WASD on your left hand and put your right middle finger on J. A row selects height. A column selects the side and distance from center. Hold a key for pressure. Release to recover. Chords average contact positions and consume more energy.
+WASD is relative to your opponent. W drives toward them, S makes space, A circles left and D circles right. After the starting click, the camera automatically faces the contact line. No mouse is needed. Right-hand rows always represent the same body regions, but the current position determines what the input does. The live HUD shows the state, available chords, current action, balance, gas, score and control/exposure.
 
-| Left outside | Left | Center | Right | Right outside | Contact |
+| Left outside | Left | Center | Right | Right outside | Body region |
 | --- | --- | --- | --- | --- | --- |
-| | Y | U | I | | Shoulders • long turning lever, narrower base |
-| G | H | J | K | L | Hips • steer wide or drive straight |
-| | N | M | , | | Knees • lower the center, post or settle |
+| | Y | U | I | | Upper body / shoulders |
+| G | H | J | K | L | Hips / waist |
+| | N | M | , | | Knees / legs |
 
-**Hands off the mouse** — After the click, the view automatically tracks the other wrestler. W drives toward them, S creates space and A/D circle even when you are facing skyward. The camera switches to first person, then restores the previous perspective and returns to a level view after release. Spectators keep free look.
+Hold a key or chord to build an action; release to recover gas. Keys on the left or right indicate that side. Center keys apply centered pressure. More keys cost more gas. The engine chooses one action per player per tick; the state, not the keyboard itself, decides the result. The listed chords are game abstractions, not instructions for performing physical wrestling moves.
 
-**Throw drill** — Circle right with D and reach to the right shoulder with I. Mirror with A and Y. The hips row also transfers rotation through an outside tie. Build rotation in one direction while the opponent loses balance. A successful throw scores a single three-point takedown. The defender can hold M during flight to land closer to their base. Back points cannot accrue in flight.
+### 1. Neutral — both on feet
 
-**First drill** — Have a partner stand still. Click them, wait for the whistle, hold M until the three-point takedown, then reach with I or Y. Follow their rotation with your view. Once tilt passes 55, switch to M for centered pressure. Keep both shoulders down until the gold ring closes. If you stay wide you can collect back points but cannot complete the pin.
+| Keys | Action | Counter / destination |
+| --- | --- | --- |
+| Y / U / I | Left / centered / right hand fight or collar tie; build setup | Release or circle; no points directly |
+| A + G/H (or G+H+J) | Left hip throw, including cowboy-style chord | S + hips or legs braces; D + legs sprawls; otherwise scramble |
+| D + K/L (or J+K+L) | Right hip throw | Mirror the left counter; otherwise scramble |
+| Hips without matching lateral movement | Hip positioning/circle | No automatic score |
+| W + N/M/, | Shoot | D + N/M/, sprawls; S + legs/hips braces; otherwise scramble |
+| N/M/, alone or with A | Level change / fake | No automatic takedown |
+| D + N/M/, (without W) | Sprawl | Against a shot, gains a scramble advantage; then secure control |
+| S + GHJKL or NM, | Hips and legs back / brace | Stops throw/shot buildup while held |
 
-**Second drill** — Start underneath. Match the attacker's local reach to cancel rotation. Try M and back away while they reach wide for an escape. If the pressure comes off, rotate with N or comma for a reversal. From neutral, step across with A or D and reach on that side. A square opponent with a low base is harder to move.
+When two chords compete, backward brace takes priority over a shot or throw; W + legs takes priority over D + legs when moving diagonally. A throw needs matching hip side and circle direction. Hand fighting and fakes build temporary setup advantage, not points. A shot or throw earns no score until control is established.
 
-Watch the balance dot. Up is toward your opponent, sideways is across the line of contact. Orange means your weight is nearing the edge of your base. Gas measures remaining effort. Colored particles show each player's modeled center in the world. Turns and pins use physics and HUD feedback. Paper locks the crouching or swimming pose for the contact state. TigerCraft rotates the skin and moves the limbs for each role. This is a visual lift and roll around the contact line. The server keeps the players on the terrain instead of launching them into the air.
+### 2. Referee's position — top
+
+| Keys | Action | Counter / destination |
+| --- | --- | --- |
+| Y / I | Left/right upper-body turn | Bottom base, peel or clear resists; exposure leads to pinning |
+| U / J | Centered ride | W strengthens the ride and counters stand-ups/switches |
+| A + G/H or D + K/L | Hip tilt in matching direction | Bottom counters by building base and moving with the turn |
+| Other hip inputs | Ride / follow hips | Maintains control |
+| N / M / , | Ankle/leg ride | W adds pressure; slows bottom leg-clear setup |
+
+A wide turn is not a pin. Once the back is exposed, switch to centered cover.
+
+### 3. Referee's position — bottom
+
+| Keys | Action | Counter / destination |
+| --- | --- | --- |
+| Y / U / I | Peel the tie / post; build setup | Top ride can maintain control |
+| N / M / , | Build base | Creates a stronger stand-up or switch |
+| A/D + N/M/, | Clear the leg / build base | Top ankle ride slows setup |
+| W + J | Stand-up | Escape (+1), neutral; W + U/J or W + legs on top resists |
+| A/D + wide hip key (G/H/K/L) | Switch / hip heist | Scramble; win control for reversal (+2), or clear for escape (+1) |
+| Other hip inputs | Build base | No points by themselves |
+
+### 4. Scramble / funk — neither wrestler has settled control
+
+| Keys | Action | Counter / destination |
+| --- | --- | --- |
+| Y / U / I | Post / frame | Reduces an opponent's roll power |
+| A/D + any hip key | Roll-through / funk | Gain control; during a throw, mirror the thrower's local strafe to follow the same world-space rotation |
+| W + N/M/, | Capture / finish | S + legs reduces capture power |
+| S + N/M/, | Clear / disengage | If unopposed long enough, neutral; escape only if there was prior control |
+| N/M/, without forward/back | Base | Lower-power positional support |
+| Other hip inputs | Circle | No control gain directly |
+
+A left cowboy (A + G+H+J) can be countered after launch by D + hips because the wrestlers face opposite directions. The thrower can keep the original hip chord held to continue the roll. The contested control meter must settle before points are paid. A successful throw can immediately expose the back; a defended throw can return to neutral or give the opponent a takedown. A scramble with no winner after four seconds restores prior control, or neutral if neither had control.
+
+### 5. Pinning — attacker and defender
+
+| Role | Keys | Action |
+| --- | --- | --- |
+| Top | U, J or M (one or more centered keys) | Cover; W adds forward pressure |
+| Top | Y/I or A/D + matching wide hips | Continue the turn, not a pin count |
+| Top | Wide legs | Anchor / maintain contact |
+| Top | Other hips | Ride pressure |
+| Bottom | M + S (or M alone) | Bridge; interrupts dominant centered pressure |
+| Bottom | A/D + hips or legs | Roll out; counter the signed exposure direction for extra leverage |
+| Bottom | Y/U/I | Frame / post |
+| Bottom | Other hips/legs | Base |
+
+Exposure starts at 55 on the signed turn meter; a pin requires 88 or more and 40 consecutive ticks of dominant centered cover. Breaking the count does not immediately grant an escape: clearing exposure returns both players to referee's position. Near-fall points are paid once when an exposure ends (2/3/4 seconds = 2/3/4 points). Hold W with centered cover to contest a bridge; switch sides and use the live turn meter to defend.
+
+## Full state map
+
+```mermaid
+flowchart TD
+    N["Neutral: both on feet"] -->|"Shot / throw / sprawl counter"| S["Scramble / funk"]
+    S -->|"Clear or unresolved neutral exchange"| N
+    S -->|"Secure control: +3 takedown or +2 reversal"| T["Referee's top"]
+    S -->|"Opponent secures control"| B["Referee's bottom"]
+    S -->|"Throw with exposure: +3 takedown"| P["Pinning: cover / defend"]
+    T <-->|"Same position, opposite perspectives"| B
+    T -->|"Turn exposes back"| P
+    B -->|"Switch / hip heist"| S
+    B -->|"Stand-up: +1 escape"| N
+    S -->|"Previously controlled wrestler clears: +1"| N
+    P -->|"Bridge / roll clears exposure; pay near fall"| T
+    P -->|"Defender clears exposure"| B
+    P -->|"40 continuous flat ticks"| F["Pin: match over"]
+    T -->|"Boundary / physical separation"| N
+    B -->|"Boundary / physical separation"| N
+    S -->|"Boundary / physical separation"| N
+    P -->|"Boundary / physical separation"| N
+```
+
+Top and bottom are simultaneous views of one controlled position, not independent match states. A reversal exchanges those roles. The pin, technical fall, decision and third exit are terminal results; a restart is neutral. Physical separation restarts the exchange rather than awarding an early decision. The previously controlled wrestler receives one escape point if control was broken. Existing mat, countdown, poses, camera protocol and leaderboard behavior remain in place.
+
+## Playtest drills
+
+1. **Shot / sprawl:** W+M versus D+M. The defender should gain the scramble advantage and switch to W+M to capture. No takedown before control.
+2. **Cowboy / funk:** A+G+H+J versus a passive opponent; repeat with S+M before launch, then D+hips after launch. Compare results.
+3. **Ride / escape:** top holds W+J while bottom tries W+J. Bottom peels or builds base; when the ride weakens, stand for one point.
+4. **Switch / reversal:** bottom holds A or D with a wide hip key, then continues into the scramble. Secure control for two points.
+5. **Turn / pin:** top Y/I, then W+U/J/M. Bottom M+S or rolls with A/D+legs. Watch the count reset and the near-fall payment.
+
+### Mechanics, dynamics, aesthetics (MDA)
+
+Mechanics: contextual chords, setup, fatigue, opposed momentum, control, exposure and scoring. Dynamics: feinting, chaining attacks, reacting to counters, changing roles and deciding when to recover. Aesthetics: the feeling of a live, competitive wrestling exchange where a player can read and react instead of memorizing a separate keyboard for each move.
 
 ## What each wrestler sees
 
@@ -65,14 +160,14 @@ The HUD uses a signed turn meter from −100 to +100. At 55 the back is exposed.
 | Lead by 15 after exposure ends | Technical fall |
 | Two minutes | Decision or sudden victory on the next lead |
 
-This is a classroom adaptation. It uses one period with neutral restarts and no weight classes. Physical separation beyond four blocks, a height gap over 1.65 blocks or blocked sight for 12 ticks ends the exchange. The bottom player gets an escape if applicable, the leader wins, and a tie is released. Disconnecting during a bout forfeits. Only a pin eliminates. Top three total individual points and best records (wins, then fewest losses, then points) appear on every connected TigerCraft HUD. Statistics use player UUIDs in the plugin config and update at bout completion.
+This is a classroom adaptation. It uses one period with neutral restarts and no weight classes. Physical separation beyond four blocks, a height gap over 1.65 blocks or blocked sight for 12 ticks restarts the exchange in neutral. The bottom player gets an escape if applicable. Disconnecting during a bout forfeits. Only a pin eliminates. Top three total individual points and best records (wins, then fewest losses, then points) appear on every connected TigerCraft HUD. Statistics use player UUIDs in the plugin config and update at bout completion.
 
 ## Implementation and verification
 
 The browser sends an unsigned two-byte big-endian mask over `club:wrestle`. Bits 0–10 follow `yuighjklnm,`. Changes send immediately, holds refresh every 150 ms and Paper drops stale input after nine ticks. The client supplies no target, force, score or outcome. The 10 Hz return payload contains HUD text, optional balance and pin metrics, and a JSON list of active bodies separated from the metrics by a tab. A fourth field signals the browser to synthesize a whistle once at each start. Each row is [entity ID, position name, heading in Mineflayer degrees, signed exposure, reach percent, transition percent, turn direction].
 
-At 20 Hz, Paper uses WASD along the line joining the players and its tangent. Turn speed comes from the changing contact line. A damped spring integrates each center relative to the feet. Stance, lateral reach and displacement alter balance. Facing, yaw rate, drive, fatigue and moment arm feed control and roll. The contact spring and tangential velocity move both players in the world. The model uses equal mass and one signed roll axis. Tune coefficients in [Bout.java](src/club/Bout.java).
+At 20 Hz, Paper uses WASD along the contact line and tangent. A damped spring models balance and contact movement. The server interprets the current phase and role, resolves opposed actions, then sends the existing pose/HUD protocol. Fatigue, setup, balance and contextual counters influence progress. The model is an equal-mass classroom abstraction, with a signed exposure axis. See [Bout.java](src/club/Bout.java).
 
-Build with JDK 21, zip and a bootstrapped Paper 1.21.11 server using `bash build.sh /path/to/paper/libraries`. Set ECJ to an absolute Eclipse compiler JAR path if javac is unavailable. The build runs [deterministic checks](src/club/Check.java) with assertions enabled before packaging. After changing the JAR, refresh the TigerCraft commit and SHA-256 pin.
+Build with JDK 21, zip and a bootstrapped Paper 1.21.11 server using `bash build.sh /path/to/paper/libraries`. Set ECJ to an absolute Eclipse compiler JAR path if javac is unavailable. For core-only verification without Paper, run `mkdir -p build/check && javac -d build/check src/club/Bout.java src/club/Check.java && java -ea -cp build/check club.Check`. The full build runs [deterministic checks](src/club/Check.java) with assertions enabled before packaging. After changing the JAR, refresh the TigerCraft commit and SHA-256 pin.
 
 For a classroom trial, verify chat and inventory release held keys, try opposite circles, break a count with a low post, reconnect a pinned player, and reset from console. Check simultaneous bouts on school hardware before a full class round.
