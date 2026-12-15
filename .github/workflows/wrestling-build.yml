@@ -45,6 +45,6 @@ jobs:
         run: bash build.sh build/deps
       - uses: actions/upload-artifact@v4
         with:
-          name: WrestlingMod-1.4
+          name: WrestlingMod-1.5
           path: dist/WrestlingMod.jar
           if-no-files-found: error

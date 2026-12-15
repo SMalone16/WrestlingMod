@@ -194,11 +194,11 @@ public final class Wrestling extends JavaPlugin implements Listener {
     }
     void move(Player p,Vector axis,Bout b,int i,double distance,Bout.Frame input){
         pose(p,b.position(i));
-        Bout.Body mine=b.body[i], other=b.body[1-i];
+        Bout.Body mine=b.body[i];
         double target=b.top<0?1.34:Math.abs(b.roll)>=55?1.12:1.24;
         double spring=(distance-target)*.29;
-        double push=(mine.force-other.force)*.052+input.forward()*.085*Bout.gas(mine);
-        double turn=(mine.twist+other.twist)*.038+input.strafe()*.10*Bout.gas(mine);
+        double push=mine.driftForward+input.forward()*.060*Bout.gas(mine);
+        double turn=mine.driftRight+input.strafe()*.10*Bout.gas(mine);
         Vector v=axis.clone().multiply(Bout.clip(spring+push,.33));
         v.add(new Vector(-axis.getZ(),0,axis.getX()).multiply(turn));
         v.setY(p.getVelocity().getY());

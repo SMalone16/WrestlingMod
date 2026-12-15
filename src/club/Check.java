@@ -22,10 +22,28 @@ public class Check {
     }
     public static void main(String[] args){
         check(Bout.ring(5,0)&&!Bout.outside(5,2)&&Bout.outside(5,3),"mat boundary");
+        for(int direction:new int[]{-1,1}){
+            Bout tiredBottom=new Bout(), posted=new Bout();
+            tiredBottom.control(0);posted.control(0);
+            tiredBottom.body[1].energy=0;
+            Bout.Frame half=f(direction<0?"y":"i",1,0), post=f("m",0,0);
+            run(tiredBottom,half,post,15);
+            check(tiredBottom.body[0].driftRight*direction>0 &&
+                tiredBottom.body[1].driftRight*direction<0,"both slide across in the same world direction");
+            check(tiredBottom.spin*direction>0 && tiredBottom.roll*direction>0,"mirrored moment");
+            run(tiredBottom,half,post,22);
+            run(posted,half,post,37);
+            check(tiredBottom.phase==Bout.Phase.PIN && tiredBottom.flat==0,"tired post turns without automatic pin");
+            check(posted.phase==Bout.Phase.RIDE && Math.abs(posted.roll)<10,"fresh post resists rotation");
+            check(posted.metrics(0,2).split(" ").length==19,"sphere protocol");
+        }
+        Bout straight=new Bout();straight.control(1);
+        run(straight,REST,RIDE,30);
+        check(straight.roll==0 && straight.body[0].driftForward<0,"centered pressure slides without turning");
         Bout contact=new Bout();
         check(!contact.connected(),"neutral starts free");
         contact.tick(REST,f("u",0,0));
-        check(contact.connected()&&contact.metrics(0,23).endsWith(" 23 0"),"tie engages both");
+        check(contact.connected()&&contact.metrics(0,23).split(" ")[10].equals("23"),"tie engages both");
         run(contact,REST,REST,8);
         check(!contact.connected(),"release clears camera");
         contact.body[0].side=.414;

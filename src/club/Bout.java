@@ -31,10 +31,16 @@ public final class Bout {
             // Off-axis contact supplies a moment arm. Circling into the reach adds rotation.
             twist=power*((count==0?0:reach)+.48*circle+.22*clip(f.yawRate/.13,1)+.32*Math.sin(f.facing));
         }
-        void integrate(Body other,Frame f) {
+        // Local axes point in opposite directions for the two wrestlers.
+        double netRight,netForward,driftRight,driftForward;
+        void integrate(Body other) {
+            netRight=twist-other.twist;
+            netForward=force-other.force;
+            driftRight=.58*driftRight+.42*clip(.072*netRight,.13);
+            driftForward=.58*driftForward+.42*clip(.068*netForward,.13);
             double height=1+.31*level;
             vx=.78*vx+.036*(force*.55-other.force*height-lean*base);
-            vz=.79*vz+.038*(twist*.35+other.twist*height-side*base);
+            vz=.79*vz+.038*(twist*.35-other.twist*height-side*base);
             lean=clip(lean+vx,1.6);
             side=clip(side+vz,1.6);
             balance=Math.max(0,1-radius());
@@ -45,7 +51,7 @@ public final class Bout {
         boolean displaced(double load,Body attacker){
             if(load>radius()){
                 double x=side, y=lean;
-                if(Math.hypot(x,y)<.01){x=attacker.twist;y=-attacker.force;}
+                if(Math.hypot(x,y)<.01){x=-attacker.twist;y=-attacker.force;}
                 if(Math.hypot(x,y)<.01)y=-1;
                 double scale=load*1.32*base/Math.hypot(x,y);
                 side=x*scale;lean=y*scale;
@@ -59,12 +65,31 @@ public final class Bout {
         }
         static long q(double v,int precision){return Math.round(v*precision);}
     }
+    // Height in blocks above the mat, estimated from the same pose centers as the rig.
+    double centerHeight(int i){
+        double h=switch(position(i)){
+            case STANCE,TIE -> .82;
+            case SHOT,SPRAWL,BASE,BRIDGE -> .55;
+            case BELLY,BACK,FLAT -> .35;
+            case SIDE -> .50;
+            case COVER -> .93;
+            case AIR -> .9+1.03*Math.sin(Math.PI*progress())-.50*progress();
+            case LIFT -> .85+.21*Math.sin(Math.PI*progress());
+            case LAND,ROLLED -> .83-.48*progress();
+            case RISE -> .55+.27*progress();
+            default -> .72;
+        };
+        return Math.max(.22,h+.09*body[i].level-.075*(1-body[i].balance));
+    }
     int contact,broken=-1,brokenTicks,flattened;
     boolean connected(){return phase!=Phase.NEUTRAL || animation>0 || contact>0;}
     String metrics(int i,int rival){
         return body[i].vector(1000)+" "+body[1-i].vector(6)+" "+
             Math.round(body[i].energy*100)+" "+flat+" "+(connected()?rival:-1)+" "+
-            (brokenTicks>0?(broken==i?1:2):0);
+            (brokenTicks>0?(broken==i?1:2):0)+" "+
+            Math.round(100*centerHeight(i))+" "+Math.round(6*centerHeight(1-i))+" "+
+            Math.round(100*body[i].driftRight)+" "+Math.round(100*body[i].driftForward)+" "+
+            Math.round(10*spin)+" "+(top<0?0:i==top?1:2)+" "+Math.round(roll);
     }
     boolean breaksBase(int attacker,double load){
         if(!body[1-attacker].displaced(load,body[attacker]))return false;
@@ -133,7 +158,7 @@ public final class Bout {
         return switch(phase){
             case NEUTRAL -> "YUI tie | A/D + GHJKL throw | W + NM, shoot | NM, fake | D + NM, sprawl";
             case SCRAMBLE -> "YUI post | A/D + hips roll | W + NM, capture | S + NM, clear";
-            case RIDE -> top==i?"Y/I turn | A/D + hips tilt | U/J ride | NM, ankle ride":
+            case RIDE -> top==i?"W + Y/I half nelson | A/D + hips tilt | U/J ride | NM, ankle ride":
                 "YUI peel | W + J stand | A/D + hips switch | NM, base/clear";
             case PIN -> top==i?"U/J/M + W cover | Y/I or wide hips turn | NM, anchor":
                 "M + S bridge | A/D + N/, or hips roll | YUI frame";
@@ -241,7 +266,7 @@ public final class Bout {
     }
     void control(int i){
         contact=flattened=0;
-        for(Body b:body){b.lean=b.side=b.vx=b.vz=0;b.balance=1;}
+        for(Body b:body){b.driftRight=b.driftForward=b.netRight=b.netForward=b.lean=b.side=b.vx=b.vz=0;b.balance=1;}
         top=i;phase=i<0?Phase.NEUTRAL:Phase.RIDE;
         priorTop=-1;roll=spin=edge=rebound=0;
         near=flat=recovery=quiet=0;nearPaid=false;
@@ -288,9 +313,17 @@ public final class Bout {
         if(flattened>0)flattened--;
         Frame[] f={a,b};
         for(int i=0;i<2;i++)body[i].load(f[i]);
-        for(int i=0;i<2;i++)body[i].integrate(body[1-i],f[i]);
+
         if(animation>0 && --animation==0)action=Action.NONE;
         for(int i=0;i<2;i++)moves[i]=decode(i,f[i]);
+        if(top>=0 && animation==0 && moves[top]==Move.TURN){
+            // Redirect part of a forward drive across the opponent at the selected shoulder.
+            Body aBody=body[top];
+            double across=(forward(f[top])?.72:.16)*Math.max(0,aBody.force)*Math.abs(clip(side(f[top]),1));
+            aBody.twist+=sign(side(f[top]))*across;
+            aBody.force-=across*.48;
+        }
+        for(int i=0;i<2;i++)body[i].integrate(body[1-i]);
         if(phase==Phase.NEUTRAL && animation==0){
             for(Move m:moves)if(m==Move.TIE || m==Move.THROW || m==Move.SHOT)contact=8;
         }
@@ -383,13 +416,23 @@ public final class Bout {
         pressure*=gas(body[top]);
         if(forward(f[top]) && (t==Move.RIDE || t==Move.ANKLE))pressure+=.65*gas(body[top]);
         if(t==Move.TURN){
-            double dir=side(f[top]);if(dir==0)dir=f[top].strafe;
-            double counter=(d==Move.BASE || d==Move.PEEL || d==Move.CLEAR)?1.8:.25;
-            if(lateral(f[bottom]) && f[bottom].strafe*dir<0)counter+=.85;
-            roll=clip(roll+sign(dir)*Math.max(0,3.0*gas(body[top])-counter),100);
-        }else roll*=.91;
-        if(t==Move.TURN && Math.abs(roll)>5 && breaksBase(top,Math.abs(roll)/55)){
-            roll=sign(roll)*Math.max(55,Math.abs(roll));
+            Body attacker=body[top], defender=body[bottom];
+            // Signed moment about the defender's long axis: height * lateral
+            // force plus an off-center downward load. Units are game units.
+            double arm=clip(side(f[top]),1);
+            double height=has(f[top],HIGH)?.42:.24;
+            double down=.48*Math.max(0,attacker.netForward);
+            double moment=height*attacker.netRight+.38*arm*down;
+            boolean posting=d==Move.BASE || d==Move.PEEL || d==Move.CLEAR;
+            double resistance=(posting?.48:.07)*(.15+.85*defender.energy)*defender.base;
+            double torque=Math.copySign(Math.max(0,Math.abs(moment)-resistance),moment);
+            double inertia=.85+.35*defender.balance+.25*defender.energy;
+            spin=clip(.68*spin+2.55*torque/inertia,5);
+            roll=clip(roll+spin,100);
+        }else {spin*=.45;roll*=.91;}
+        // A sliding base alone cannot expose the back without enough rotation.
+        if(t==Move.TURN && Math.abs(roll)>=55 && breaksBase(top,Math.abs(roll)/55)){
+            spin=0;
             phase=Phase.PIN;near=flat=0;nearPaid=false;clearAttempts();grace=2;
             say("Back exposed • cover or bridge");return;
         }
@@ -425,15 +468,17 @@ public final class Bout {
         double escape=(switch(d){case BRIDGE -> 2.4;case ROLL -> 2.65;case POST -> 1.45;case BASE -> .8;default -> .25;})*gas(body[bottom]);
         if(d==Move.ROLL && f[bottom].strafe*roll<0)escape+=.55;
         double delta=cover-escape;
+        double previousRoll=roll;
         roll=sign(roll)*Math.max(0,Math.min(100,Math.abs(roll)+delta*1.8));
         if(delta>0 && t==Move.COVER && Math.abs(roll)<88 && breaksBase(top,Math.min(1,Math.abs(roll)/88)))
             roll=sign(roll)*Math.max(88,Math.abs(roll));
         if(Math.abs(roll)<55 || delta<0 && breaksBase(bottom,0)){
             boolean earned=near>=40 && !nearPaid;
-            settleNear();phase=Phase.RIDE;clearAttempts();nearPaid=false;grace=4;
+            settleNear();spin=0;phase=Phase.RIDE;clearAttempts();nearPaid=false;grace=4;
             roll=sign(roll)*Math.min(54,Math.abs(roll));
             if(!earned)say("Back clear • referee's position");return;
         }
+        spin=roll-previousRoll;
         near++;
         flat=Math.abs(roll)>=88 && t==Move.COVER && delta>.35?flat+1:0;
         if(flat>=40)end(top,"Pin");
