@@ -71,7 +71,7 @@ public final class Bout {
     Action action=Action.NONE;
     int animation,duration,actor,direction=1;
     int priorTop=-1, initiator, scrambleAge, grace;
-    double momentum;
+    double momentum, standProgress;
     boolean thrown, nearPaid;
     static boolean has(Frame f,int mask){return (f.keys & mask)!=0;}
     static boolean wide(Frame f,int row){return has(f,row & ~CENTER);}
@@ -207,7 +207,7 @@ public final class Bout {
     void score(int i,int amount,String name){points[i]+=amount;say(name+" +"+amount);}
     void clearAttempts(){
         for(int i=0;i<2;i++){attempts[i]=0;previous[i]=Move.REST;}
-        recovery=0;rebound=0;edge=0;
+        recovery=0;rebound=0;edge=0;standProgress=0;
     }
     void control(int i){
         top=i;phase=i<0?Phase.NEUTRAL:Phase.RIDE;
@@ -282,11 +282,11 @@ public final class Bout {
             setup[i]=Math.max(0,Math.min(1,setup[i]+(m==Move.TIE?.035:m==Move.FAKE?.022:-.012)));
             if(m==Move.THROW){
                 power[i]=(1.05+.45*setup[i]+.25*(1-other.balance))*gas(me);
-                if(opp==Move.BRACE || opp==Move.SPRAWL)power[i]*=.22;
+                if(opp==Move.BRACE || opp==Move.SPRAWL)power[i]=0;
                 if(lateral(f[1-i]) && f[i].strafe*f[1-i].strafe<0)power[i]*=.70;
             }else if(m==Move.SHOT){
                 power[i]=(1.45+.30*setup[i])*gas(me);
-                if(opp==Move.SPRAWL || opp==Move.BRACE)power[i]*=.13;
+                if(opp==Move.SPRAWL || opp==Move.BRACE)power[i]=0;
             }else if(m==Move.SPRAWL && opp==Move.SHOT)power[i]=1.8*gas(me);
             if(m!=previous[i])attempts[i]=0;
             previous[i]=m;
@@ -339,8 +339,8 @@ public final class Bout {
         int bottom=1-top;
         Move t=moves[top],d=moves[bottom];
         double pressure=switch(t){case RIDE -> 1.15;case ANKLE -> 1.0;case TURN -> .65;default -> .15;};
-        double defense=switch(d){case BASE -> .85;case PEEL,CLEAR -> 1.05;case STAND,SWITCH -> .75;default -> .2;};
-        pressure*=gas(body[top]);defense*=gas(body[bottom]);
+        pressure*=gas(body[top]);
+        if(forward(f[top]) && (t==Move.RIDE || t==Move.ANKLE))pressure+=.65;
         if(t==Move.TURN){
             double dir=side(f[top]);if(dir==0)dir=f[top].strafe;
             double counter=(d==Move.BASE || d==Move.PEEL || d==Move.CLEAR)?1.8:.25;
@@ -358,13 +358,13 @@ public final class Bout {
             setup[bottom]=Math.min(1,setup[bottom]+(t==Move.ANKLE&&d==Move.CLEAR?.008:.04));
         else if(d!=Move.STAND && d!=Move.SWITCH)setup[bottom]*=.97;
         if(d==Move.STAND){
-            recovery=Math.max(0,recovery+(int)Math.ceil(stand*(1+setup[bottom])));
+            standProgress=Math.max(0,standProgress+(stand>0?stand*(1+setup[bottom]):-1));
             rebound=0;
-            if(recovery>=22){score(bottom,1,"Escape");control(-1);transition(Action.STAND,bottom,8,1);}
+            if(standProgress>=22){score(bottom,1,"Escape");control(-1);transition(Action.STAND,bottom,8,1);}
         }else if(d==Move.SWITCH){
-            rebound+=turn*(1+setup[bottom]);recovery=0;
+            rebound=Math.max(0,rebound+(turn>0?turn*(1+setup[bottom]):-1));standProgress=0;
             if(rebound>=14)startScramble(bottom,false,sign(f[bottom].strafe),top,8);
-        }else{recovery=Math.max(0,recovery-2);rebound=Math.max(0,rebound-1);}
+        }else{standProgress=Math.max(0,standProgress-2);rebound=Math.max(0,rebound-1);}
     }
     void pin(Frame[] f){
         int bottom=1-top;
@@ -375,8 +375,9 @@ public final class Bout {
         double delta=cover-escape;
         roll=sign(roll)*Math.max(0,Math.min(100,Math.abs(roll)+delta*1.8));
         if(Math.abs(roll)<55){
+            boolean earned=near>=40 && !nearPaid;
             settleNear();phase=Phase.RIDE;clearAttempts();nearPaid=false;grace=4;
-            say("Back clear • referee's position");return;
+            if(!earned)say("Back clear • referee's position");return;
         }
         near++;
         flat=Math.abs(roll)>=88 && t==Move.COVER && delta>.35?flat+1:0;
