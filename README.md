@@ -1,4 +1,4 @@
-# WrestlingMod 1.3 — The flow of wrestling
+# WrestlingMod 1.4 — Reading pressure
 
 Open-world folkstyle for the TigerCraft classroom browser and Paper 1.21.11. Two players can tie up anywhere with clear sight and solid footing. Up to ten pairs can wrestle independently in a 20-player session.
 
@@ -8,7 +8,7 @@ Open-world folkstyle for the TigerCraft classroom browser and Paper 1.21.11. Two
 2. Open the usual port 8080 link. Left- or right-click a player within normal reach (up to three blocks from your eyes to their hitbox). Either player can start the match immediately. You get 2.5 seconds of protection on join and four seconds after a bout.
 3. Use `/wrestle` for standings. Run `wrestle reset` in the Paper console to end current bouts without scoring them, bring everyone back to spawn and clear eliminations, including offline players. Season totals survive. A new launcher SESSION starts fresh.
 
-The checked-in [compiled plugin](dist/WrestlingMod.jar) is the previous release until a 1.3 build is packaged. Rebuild before testing these controls. The plugin needs the matching browser input handler for keyboard controls and the HUD. Use a dedicated session. This activity changes everyone to Adventure, blocks item use, pickups, drops, hunger and player combat, and makes pinned players spectators. It does not delete anyone's inventory. The launcher isolates wrestling from other activities.
+The [compiled plugin](dist/WrestlingMod.jar) includes the 1.4 pressure system. The plugin needs the matching browser input handler for keyboard controls and the HUD. Use a dedicated session. This activity changes everyone to Adventure, blocks item use, pickups, drops, hunger and player combat, and makes pinned players spectators. It does not delete anyone's inventory. The launcher isolates wrestling from other activities.
 
 ## Stay in the circle
 
@@ -18,7 +18,7 @@ The black wool counts as in bounds. If the block under your feet is beyond the b
 
 ## Learn the controls: one keyboard, five states
 
-WASD is relative to your opponent. W drives toward them, S makes space, A circles left and D circles right. After the starting click, the camera automatically faces the contact line. No mouse is needed. Right-hand rows always represent the same body regions, but the current position determines what the input does. The live HUD shows the state, available chords, current action, balance, gas, score and control/exposure.
+WASD is relative to your opponent. W drives toward them, S makes space, A circles left and D circles right. In open neutral the camera faces your opponent. During contact the camera follows the midpoint from a fixed sideline. W still drives toward your opponent even if that means moving across the screen. No mouse is needed. Right-hand rows always represent the same body regions, but the current position determines what the input does. The live HUD shows the state, available chords, current action, balance, gas, score and control/exposure.
 
 | Left outside | Left | Center | Right | Right outside | Body region |
 | --- | --- | --- | --- | --- | --- |
@@ -117,7 +117,7 @@ flowchart TD
     P -->|"Boundary / physical separation"| N
 ```
 
-Top and bottom are simultaneous views of one controlled position, not independent match states. A reversal exchanges those roles. The pin, technical fall, decision and third exit are terminal results; a restart is neutral. Physical separation restarts the exchange rather than awarding an early decision. The previously controlled wrestler receives one escape point if control was broken. Existing mat, countdown, poses, camera protocol and leaderboard behavior remain in place.
+Top and bottom are simultaneous views of one controlled position, not independent match states. A reversal exchanges those roles. The pin, technical fall, decision and third exit are terminal results; a restart is neutral. Physical separation restarts the exchange rather than awarding an early decision. The previously controlled wrestler receives one escape point if control was broken. Existing mat, countdown, poses and leaderboard behavior remain in place.
 
 ## Playtest drills
 
@@ -131,20 +131,14 @@ Top and bottom are simultaneous views of one controlled position, not independen
 
 Mechanics: contextual chords, setup, fatigue, opposed momentum, control, exposure and scoring. Dynamics: feinting, chaining attacks, reacting to counters, changing roles and deciding when to recover. Aesthetics: the feeling of a live, competitive wrestling exchange where a player can read and react instead of memorizing a separate keyboard for each move.
 
-## What each wrestler sees
+## Read the pressure
 
-| Situation | Body and view |
-| --- | --- |
-| Stance / tie | Crouch facing the opponent, eyes just below standing height |
-| Shot / sprawl | Shooter drops and looks up. Defender stretches out and looks down |
-| Load / lift / air | Circle into the tie. The thrower tracks the lift and landing. The receiver rises through an arc and rotates toward the ceiling |
-| Drive / land | Follow the opponent to the ground and descend into the ride |
-| Ride / base | Top looks down over the opponent. Bottom posts and looks forward from knee height |
-| Belly / turn / side | Swim pose low on the front, then roll toward the exposed side while the attacker follows the turn |
-| Back / bridge | Look up from the mat, or raise a hip and turn the head to fight the count |
-| Cover / flat | Top faces down. Both shoulders flat puts the bottom camera straight up |
-| Switch / rolled | Counter-rotate into reversed roles |
-| Rise / release | Recover to a neutral crouch as control breaks |
+A tie, shot or throw switches **both** wrestlers to an elevated sideline view. The camera stays level with the same side of the mat through scrambles, rides, throws and bridges. Only the models turn. Open neutral returns to first person after a short release window (0.4 seconds), so changing grips won't flicker the camera. Spectators keep their own view.
+
+- **Mint** is your center of mass. **Dashed amber** is your opponent. The server rounds their position and pressure to steps of one sixth so you can read a trend without knowing their exact balance.
+- The big ring is the edge of each wrestler's base. Its center represents balanced weight over your own feet or posts. The dots can overlap even when the wrestlers stand apart. Arrows show applied pressure in screen directions. Longer means stronger. The rim warns red when you reach 80% of the way out.
+- Pressure and sustained leverage move weight toward the edge. Breaking balance with a shot or throw starts a scramble. Win control to score. A hard ride can flatten a weak base for half a second. Post with legs or peel to recover sooner. A turn can expose the back, and a bridge can tip the covering wrestler off. A fall still takes a sustained count.
+- Your stamina bar drops as you push. Holding more keys costs more and slows recovery. Release movement and grips for the fastest recovery. Try short bursts with a pause between attempts.
 
 The HUD uses a signed turn meter from −100 to +100. At 55 the back is exposed. At 88 the model reaches a full face-up turn. The pin count also requires centered pressure.
 
@@ -164,7 +158,7 @@ This is a classroom adaptation. It uses one period with neutral restarts and no 
 
 ## Implementation and verification
 
-The browser sends an unsigned two-byte big-endian mask over `club:wrestle`. Bits 0–10 follow `yuighjklnm,`. Changes send immediately, holds refresh every 150 ms and Paper drops stale input after nine ticks. The client supplies no target, force, score or outcome. The 10 Hz return payload contains HUD text, optional balance and pin metrics, and a JSON list of active bodies separated from the metrics by a tab. A fourth field signals the browser to synthesize a whistle once at each start. Each row is [entity ID, position name, heading in Mineflayer degrees, signed exposure, reach percent, transition percent, turn direction].
+The browser sends an unsigned two-byte big-endian mask over `club:wrestle`. Bits 0–10 follow `yuighjklnm,`. Changes send immediately, holds refresh every 150 ms and Paper drops stale input after nine ticks. The client supplies no target, force, score or outcome. The 10 Hz return payload contains HUD text, optional space-separated metrics (own side, lean, lateral and forward pressure ×1000, the same four rival values ×6, stamina percent, pin ticks, contact opponent ID or −1, and rim flash 0/1/2 for none/self/rival), and a JSON list of active bodies separated from the metrics by a tab. A fourth field signals the browser to synthesize a whistle once at each start. Each row is [entity ID, position name, heading in Mineflayer degrees, signed exposure, reach percent, transition percent, turn direction].
 
 At 20 Hz, Paper uses WASD along the contact line and tangent. A damped spring models balance and contact movement. The server interprets the current phase and role, resolves opposed actions, then sends the existing pose/HUD protocol. Fatigue, setup, balance and contextual counters influence progress. The model is an equal-mass classroom abstraction, with a signed exposure axis. See [Bout.java](src/club/Bout.java).
 

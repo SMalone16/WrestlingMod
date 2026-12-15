@@ -10,7 +10,7 @@ public final class Bout {
 
     public static final class Body {
         // Center of mass displaced from the feet along and across the line of contact.
-        double lean, side, vx, vz, level, reach, energy=1, force, twist, base, balance=1;
+        double lean, side, vx, vz, level, reach, energy=1, force, twist, base=1, balance=1;
         void load(Frame f) {
             int count=Integer.bitCount(f.keys);
             double x=0,y=0;
@@ -18,28 +18,58 @@ public final class Bout {
             double n=Math.max(1,count);
             reach+=(x/n-reach)*.24;
             level+=(y/n-level)*.21;
-            double effort=count==0?0:1/Math.sqrt(n);
-            energy=Math.max(0,Math.min(1,energy+(count==0?.011:-.0028*n)));
+            int held=count+(f.forward!=0?1:0)+(f.strafe!=0?1:0);
+            double effort=count==0?(held==0?0:.36):1/Math.sqrt(n);
+            double recovery=.014/(1+2*held);
+            double cost=held==0?0:.004+.002*held+.002*effort;
+            energy=Math.max(0,Math.min(1,energy+recovery-cost));
             double aligned=Math.max(0,Math.cos(f.facing));
             double drive=clip(f.forward,1), circle=clip(f.strafe,1);
             double power=effort*(.36+.64*energy)*(.18+.82*aligned)*(.42+.58*balance);
             base=1-.28*level-.16*Math.abs(reach)+.17*Math.max(0,-drive);
-            force=power*(1+.46*drive-.18*Math.abs(reach));
+            force=power*(count==0?drive:drive<0?-.5:1+.46*drive-.18*Math.abs(reach));
             // Off-axis contact supplies a moment arm. Circling into the reach adds rotation.
-            twist=power*(reach+.48*circle+.22*clip(f.yawRate/.13,1)+.32*Math.sin(f.facing));
+            twist=power*((count==0?0:reach)+.48*circle+.22*clip(f.yawRate/.13,1)+.32*Math.sin(f.facing));
         }
         void integrate(Body other,Frame f) {
             double height=1+.31*level;
-            vx=.78*vx+.036*(force*.55+f.forward*.27-other.force*height-lean*base);
-            vz=.79*vz+.038*(twist*.35+other.twist*height+.19*f.strafe-side*base);
+            vx=.78*vx+.036*(force*.55-other.force*height-lean*base);
+            vz=.79*vz+.038*(twist*.35+other.twist*height-side*base);
             lean=clip(lean+vx,1.6);
             side=clip(side+vz,1.6);
-            balance=Math.max(0,1-Math.hypot(lean,side)/(1.32*base));
+            balance=Math.max(0,1-radius());
         }
-        double attack(Body other) {
-            double leverage=1+.26*(other.level-level)+.34*(1-other.balance);
-            return force*leverage+.56*Math.abs(twist);
+        double radius(){return Math.hypot(lean,side)/(1.32*base);}
+        // Sustained leverage shifts weight even once the spring response stabilizes.
+        // Preserve the simulated direction and let a real shove break balance early.
+        boolean displaced(double load,Body attacker){
+            if(load>radius()){
+                double x=side, y=lean;
+                if(Math.hypot(x,y)<.01){x=attacker.twist;y=-attacker.force;}
+                if(Math.hypot(x,y)<.01)y=-1;
+                double scale=load*1.32*base/Math.hypot(x,y);
+                side=x*scale;lean=y*scale;
+            }
+            balance=Math.max(0,1-radius());
+            return radius()>=1-1e-8;
         }
+        String vector(int precision){
+            return q(side/(1.32*base),precision)+" "+q(lean/(1.32*base),precision)+" "+
+                q(twist,precision)+" "+q(force,precision);
+        }
+        static long q(double v,int precision){return Math.round(v*precision);}
+    }
+    int contact,broken=-1,brokenTicks,flattened;
+    boolean connected(){return phase!=Phase.NEUTRAL || animation>0 || contact>0;}
+    String metrics(int i,int rival){
+        return body[i].vector(1000)+" "+body[1-i].vector(6)+" "+
+            Math.round(body[i].energy*100)+" "+flat+" "+(connected()?rival:-1)+" "+
+            (brokenTicks>0?(broken==i?1:2):0);
+    }
+    boolean breaksBase(int attacker,double load){
+        if(!body[1-attacker].displaced(load,body[attacker]))return false;
+        broken=1-attacker;brokenTicks=6;
+        return true;
     }
     final Body[] body={new Body(),new Body()};
     final int[] points=new int[2], exits=new int[2];
@@ -182,7 +212,7 @@ public final class Bout {
                 case CLEAR,POST,BASE -> Position.BASE;
                 default -> Position.BELLY;
             };
-            case RIDE -> i==top?(m==Move.TURN?Position.TURN:Position.RIDE):
+            case RIDE -> i!=top && flattened>0?Position.BELLY:i==top?(m==Move.TURN?Position.TURN:Position.RIDE):
                 (m==Move.STAND?Position.RISE:m==Move.SWITCH?Position.SWITCH:
                     m==Move.REST?Position.BELLY:Position.BASE);
             case PIN -> i==top?Position.COVER:
@@ -210,6 +240,8 @@ public final class Bout {
         recovery=0;rebound=0;edge=0;standProgress=0;
     }
     void control(int i){
+        contact=flattened=0;
+        for(Body b:body){b.lean=b.side=b.vx=b.vz=0;b.balance=1;}
         top=i;phase=i<0?Phase.NEUTRAL:Phase.RIDE;
         priorTop=-1;roll=spin=edge=rebound=0;
         near=flat=recovery=quiet=0;nearPaid=false;
@@ -243,7 +275,7 @@ public final class Bout {
         if(old<0)score(i,3,launch&&i==initiator?"Throw":"Takedown");
         else if(i!=old)score(i,2,"Reversal");
         else say("Ride recovered");
-        boolean expose=launch&&i==initiator&&Math.abs(momentum)>=24;
+        boolean expose=launch&&i==initiator;
         control(i);
         if(expose){phase=Phase.PIN;roll=dir*65;near=0;}
         transition(old>=0&&i!=old?Action.SWITCH:Action.FINISH,i,6,dir);
@@ -251,11 +283,17 @@ public final class Bout {
     public void tick(Frame a,Frame b){
         if(winner>=0)return;
         ticks++;
+        if(brokenTicks>0)brokenTicks--;
+        if(contact>0)contact--;
+        if(flattened>0)flattened--;
         Frame[] f={a,b};
         for(int i=0;i<2;i++)body[i].load(f[i]);
         for(int i=0;i<2;i++)body[i].integrate(body[1-i],f[i]);
         if(animation>0 && --animation==0)action=Action.NONE;
         for(int i=0;i<2;i++)moves[i]=decode(i,f[i]);
+        if(phase==Phase.NEUTRAL && animation==0){
+            for(Move m:moves)if(m==Move.TIE || m==Move.THROW || m==Move.SHOT)contact=8;
+        }
         if(grace>0)grace--;
         else if(animation==0 || phase==Phase.SCRAMBLE){
             switch(phase){
@@ -295,7 +333,8 @@ public final class Bout {
             attempts[i]=Math.max(0,attempts[i]+(power[i]>0?power[i]-power[1-i]*.75:-2));
         }
         edge=clip((attempts[0]-attempts[1])*1.5,24);
-        for(int i=0;i<2;i++)if(attempts[i]>=15 && attempts[i]>attempts[1-i]+4){
+        for(int i=0;i<2;i++)if(power[i]>power[1-i] && attempts[i]>attempts[1-i]+4
+            && breaksBase(i,(attempts[i]-attempts[1-i])/15)){
             Move m=moves[i];
             startScramble(i,m==Move.THROW,sign(lateral(f[i])?f[i].strafe:side(f[i])),-1,12);
             return;
@@ -327,7 +366,9 @@ public final class Bout {
             recovery++;
             if(recovery>=10 && animation==0){resolveScramble(clearing,true);return;}
         }else recovery=Math.max(0,recovery-2);
-        if(animation==0 && scrambleAge>=14 && Math.abs(momentum)>=24){
+        int leader=momentum>0?0:1;
+        if(animation==0 && scrambleAge>=14 && Math.abs(momentum)>8 && (Math.abs(momentum)>=24 || diff*momentum>0)
+            && breaksBase(leader,Math.abs(momentum)/24)){
             resolveScramble(momentum>0?0:1,false);return;
         }
         if(scrambleAge>=80){
@@ -340,19 +381,30 @@ public final class Bout {
         Move t=moves[top],d=moves[bottom];
         double pressure=switch(t){case RIDE -> 1.15;case ANKLE -> 1.0;case TURN -> .65;default -> .15;};
         pressure*=gas(body[top]);
-        if(forward(f[top]) && (t==Move.RIDE || t==Move.ANKLE))pressure+=.65;
+        if(forward(f[top]) && (t==Move.RIDE || t==Move.ANKLE))pressure+=.65*gas(body[top]);
         if(t==Move.TURN){
             double dir=side(f[top]);if(dir==0)dir=f[top].strafe;
             double counter=(d==Move.BASE || d==Move.PEEL || d==Move.CLEAR)?1.8:.25;
             if(lateral(f[bottom]) && f[bottom].strafe*dir<0)counter+=.85;
             roll=clip(roll+sign(dir)*Math.max(0,3.0*gas(body[top])-counter),100);
         }else roll*=.91;
-        if(Math.abs(roll)>=55){
+        if(t==Move.TURN && Math.abs(roll)>5 && breaksBase(top,Math.abs(roll)/55)){
+            roll=sign(roll)*Math.max(55,Math.abs(roll));
             phase=Phase.PIN;near=flat=0;nearPaid=false;clearAttempts();grace=2;
             say("Back exposed • cover or bridge");return;
         }
-        double stand=d==Move.STAND?Math.max(0,1.65-pressure):0;
-        double turn=d==Move.SWITCH?Math.max(0,1.75-pressure):0;
+        if((t==Move.RIDE || t==Move.ANKLE) && pressure>1 && flattened==0
+            && d!=Move.BASE && d!=Move.PEEL && breaksBase(top,0)){
+            flattened=10;
+            standProgress=rebound=setup[bottom]=0;
+            say("Base broken • rebuild with legs");
+        }
+        if(flattened>0){
+            if(d==Move.BASE || d==Move.PEEL)flattened--;
+            return;
+        }
+        double stand=d==Move.STAND?Math.max(0,1.65*gas(body[bottom])-pressure):0;
+        double turn=d==Move.SWITCH?Math.max(0,1.75*gas(body[bottom])-pressure):0;
         // Establish a base/peel first for an easier stand; ankle rides counter leg clears.
         if(d==Move.PEEL || d==Move.BASE || d==Move.CLEAR)
             setup[bottom]=Math.min(1,setup[bottom]+(t==Move.ANKLE&&d==Move.CLEAR?.008:.04));
@@ -360,10 +412,10 @@ public final class Bout {
         if(d==Move.STAND){
             standProgress=Math.max(0,standProgress+(stand>0?stand*(1+setup[bottom]):-1));
             rebound=0;
-            if(standProgress>=22){score(bottom,1,"Escape");control(-1);transition(Action.STAND,bottom,8,1);}
+            if(stand>0 && breaksBase(bottom,standProgress/22)){score(bottom,1,"Escape");control(-1);transition(Action.STAND,bottom,8,1);}
         }else if(d==Move.SWITCH){
             rebound=Math.max(0,rebound+(turn>0?turn*(1+setup[bottom]):-1));standProgress=0;
-            if(rebound>=14)startScramble(bottom,false,sign(f[bottom].strafe),top,8);
+            if(turn>0 && breaksBase(bottom,rebound/14))startScramble(bottom,false,sign(f[bottom].strafe),top,8);
         }else{standProgress=Math.max(0,standProgress-2);rebound=Math.max(0,rebound-1);}
     }
     void pin(Frame[] f){
@@ -374,9 +426,12 @@ public final class Bout {
         if(d==Move.ROLL && f[bottom].strafe*roll<0)escape+=.55;
         double delta=cover-escape;
         roll=sign(roll)*Math.max(0,Math.min(100,Math.abs(roll)+delta*1.8));
-        if(Math.abs(roll)<55){
+        if(delta>0 && t==Move.COVER && Math.abs(roll)<88 && breaksBase(top,Math.min(1,Math.abs(roll)/88)))
+            roll=sign(roll)*Math.max(88,Math.abs(roll));
+        if(Math.abs(roll)<55 || delta<0 && breaksBase(bottom,0)){
             boolean earned=near>=40 && !nearPaid;
             settleNear();phase=Phase.RIDE;clearAttempts();nearPaid=false;grace=4;
+            roll=sign(roll)*Math.min(54,Math.abs(roll));
             if(!earned)say("Back clear • referee's position");return;
         }
         near++;

@@ -22,6 +22,33 @@ public class Check {
     }
     public static void main(String[] args){
         check(Bout.ring(5,0)&&!Bout.outside(5,2)&&Bout.outside(5,3),"mat boundary");
+        Bout contact=new Bout();
+        check(!contact.connected(),"neutral starts free");
+        contact.tick(REST,f("u",0,0));
+        check(contact.connected()&&contact.metrics(0,23).endsWith(" 23 0"),"tie engages both");
+        run(contact,REST,REST,8);
+        check(!contact.connected(),"release clears camera");
+        contact.body[0].side=.414;
+        check(contact.metrics(0,23).startsWith("314 "),"precise local displacement");
+        check(contact.metrics(1,7).split(" ")[4].equals("2"),"coarse opponent displacement");
+        Bout.Body rested=new Bout.Body(), tired=new Bout.Body();
+        tired.energy=.1;
+        rested.load(SHOT);tired.load(SHOT);
+        check(rested.force>tired.force && rested.energy<1,"force scales with stamina");
+        double low=tired.energy;
+        tired.load(REST);check(tired.energy>low,"rest recovers");
+        rested.energy=tired.energy=.5;
+        rested.load(f("u",0,0));tired.load(LEFT);
+        check(rested.energy>tired.energy,"fewer keys conserve energy");
+        Bout balance=new Bout();
+        balance.body[1].side=1.55;
+        balance.attempts[0]=5;balance.previous[0]=Bout.Move.SHOT;
+        balance.tick(SHOT,REST);
+        check(balance.phase==Bout.Phase.SCRAMBLE && balance.broken==1,"off balance shot breaks base early");
+        Bout ride=new Bout();ride.control(0);ride.grace=0;
+        ride.body[1].side=1.55;
+        ride.tick(RIDE,STAND);
+        check(ride.position(1)==Bout.Position.BELLY && ride.flattened>0,"ride breaks weak base");
         Bout b=new Bout();
         run(b,f("u",0,0),REST,100);
         check(b.phase==Bout.Phase.NEUTRAL&&b.points[0]==0,"tie is setup only");

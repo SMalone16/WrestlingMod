@@ -132,6 +132,7 @@ public final class Wrestling extends JavaPlugin implements Listener {
     }
     void center(Match m,int delay){
         m.start=clock+delay;
+        m.bout.brokenTicks=0;
         m.apart=0;
         for(int i=0;i<2;i++){
             Player p=m.pair[i];
@@ -196,18 +197,12 @@ public final class Wrestling extends JavaPlugin implements Listener {
         Bout.Body mine=b.body[i], other=b.body[1-i];
         double target=b.top<0?1.34:Math.abs(b.roll)>=55?1.12:1.24;
         double spring=(distance-target)*.29;
-        double push=(mine.force-other.force)*.052+input.forward()*.085;
-        double turn=(mine.twist+other.twist)*.038+input.strafe()*.10;
+        double push=(mine.force-other.force)*.052+input.forward()*.085*Bout.gas(mine);
+        double turn=(mine.twist+other.twist)*.038+input.strafe()*.10*Bout.gas(mine);
         Vector v=axis.clone().multiply(Bout.clip(spring+push,.33));
         v.add(new Vector(-axis.getZ(),0,axis.getX()).multiply(turn));
         v.setY(p.getVelocity().getY());
         p.setVelocity(v);
-        if(clock%5==0){
-            Location com=p.getLocation().add(axis.clone().multiply(mine.lean*.32))
-                .add(-axis.getZ()*mine.side*.32,(b.top<0?1.1:b.top==i?.88:.45)+mine.level*.23,axis.getX()*mine.side*.32);
-            p.getWorld().spawnParticle(Particle.DUST,com,2,.04,.04,.04,0,
-                new Particle.DustOptions(mine.balance<.45?Color.RED:Color.AQUA,1.25f));
-        }
     }
     void simulate(Match m){
         Player a=m.pair[0], b=m.pair[1];
@@ -321,12 +316,11 @@ public final class Wrestling extends JavaPlugin implements Listener {
         String poses=snapshot();
         states.forEach((p,s)->{
             String message=hud(p,s)+"\n\n"+leaders;
-            if(s.match!=null && clock>=s.match.start){
-                Bout b=s.match.bout;
-                Bout.Body me=b.body[s.match.pair[0]==p?0:1];
-                message+="\t"+(int)(100*me.side/me.base)+" "+(int)(100*me.lean/me.base)+" "+b.flat;
+            message+="\t";
+            if(s.match!=null && clock>=s.match.start && s.match.apart==0){
+                int i=s.match.pair[0]==p?0:1;
+                message+=s.match.bout.metrics(i,s.match.pair[1-i].getEntityId());
             }
-            if(s.match==null || clock<s.match.start)message+="\t";
             message+="\t"+poses;
             if(s.match!=null && s.match.whistle)message+="\twhistle";
             p.sendPluginMessage(this,CHANNEL,message.getBytes(StandardCharsets.UTF_8));
