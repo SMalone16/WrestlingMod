@@ -65,7 +65,7 @@ public final class Wrestling extends JavaPlugin implements Listener {
         p.setCollidable(false);
         p.setCanPickupItems(false);
         p.setFoodLevel(20);
-        p.sendMessage("§6Wrestling §f• Click a nearby rival to start. YUI shoulders / GHJKL hips / NM, knees. /wrestle for leaders.");
+        p.sendMessage("§6Wrestling §f• Click a nearby rival to start. YUI upper body / GHJKL hips / NM, legs. Watch the state controls. /wrestle for leaders.");
     }
     @EventHandler public void join(PlayerJoinEvent e){ enter(e.getPlayer()); }
     @EventHandler public void quit(PlayerQuitEvent e){
@@ -219,9 +219,10 @@ public final class Wrestling extends JavaPlugin implements Listener {
         if(firstOut || secondOut){
             if(firstOut && secondOut){
                 for(Player p:m.pair)p.sendMessage("§eBoth out together • neutral restart");
+                bout.settleNear();
                 bout.control(-1);
-                bout.animation=0;
-                bout.action=Bout.Action.NONE;
+                bout.decide();
+                if(bout.winner>=0){finish(m);return;}
             }else{
                 int i=firstOut?0:1;
                 bout.exit(i);
@@ -234,11 +235,9 @@ public final class Wrestling extends JavaPlugin implements Listener {
         Vector delta=b.getLocation().subtract(a.getLocation()).toVector();
         if(delta.lengthSquared()>16 || Math.abs(delta.getY())>1.65 || !a.hasLineOfSight(b)){
             if(++m.apart>=12){
-                if(bout.top>=0)bout.score(1-bout.top,1,"Escape");
-                if(bout.points[0]!=bout.points[1]){
-                    bout.end(bout.points[0]>bout.points[1]?0:1,"Separation decision");
-                    finish(m);
-                }else release(m);
+                bout.separate();
+                if(bout.winner>=0){finish(m);return;}
+                center(m,20);
             }
             return;
         }
@@ -301,18 +300,18 @@ public final class Wrestling extends JavaPlugin implements Listener {
     }
     String hud(Player p,State s){
         if(out(p))return "OUT  /  Spectating until round reset";
-        if(s.match==null)return s.cooldown>clock?"Resetting stance…":"Click a rival to wrestle\nY U I   shoulders     G H J K L   hips     N M ,   knees";
+        if(s.match==null)return s.cooldown>clock?"Resetting stance…":"Click a rival to wrestle\nY U I   upper body     G H J K L   hips     N M ,   legs";
         Match m=s.match;
         Bout b=m.bout;
         int i=m.pair[0]==p?0:1;
         if(clock<m.start)return countdown(m)+"\n"+(m.bout.exits[0]+m.bout.exits[1]==0?"Stay inside the black circle":b.call);
         Bout.Body me=b.body[i];
-        String role=b.top<0?"NEUTRAL":b.top==i?"TOP":"BOTTOM";
+        String role=b.role(i);
         return (clock-m.start<12?"GO! ":"")+role+" • "+b.position(i)+"   "+b.points[i]+" : "+b.points[1-i]+"   "+m.pair[1-i].getName()+"   "+(b.ticks>=2400?"OT":(2400-b.ticks+19)/20+"s")+"   Exits "+b.exits[i]+"–"+b.exits[1-i]
             +"\nBase "+(int)(me.balance*100)+"%   Gas "+(int)(me.energy*100)+"%   "
             +(b.top<0?"Control "+(int)((i==0?1:-1)*b.edge*100/24)+"%":
                 "Turn "+(int)b.roll+"   NF "+Math.min(4,b.near/20)+"   PIN "+b.flat+"/40")
-            +"\n"+(b.flat>0?(b.top==i?"Hold center • keep pressure":"M + S • bridge against pressure"):b.ticks-b.calledAt<28?b.call:b.top<0?"A/D + wide high tie to throw":b.top==i?"Turn wide → settle center":"Post low or rotate out");
+            +"\n"+b.controls(i)+"\n"+(b.ticks-b.calledAt<28?b.call+" | ":"")+"Action: "+b.moves[i];
     }
     void step(){
         clock++;
