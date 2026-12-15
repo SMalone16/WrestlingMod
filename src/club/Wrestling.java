@@ -1,5 +1,6 @@
 package club;
 
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import net.kyori.adventure.text.Component;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -24,8 +25,15 @@ public final class Wrestling extends JavaPlugin implements Listener {
     static final class Match {
         final Player[] pair;
         final Bout bout=new Bout();
-        int apart;
-        Match(Player a,Player b){ pair=new Player[]{a,b}; }
+        final Mat mat;
+        final Location[] home;
+        int apart, start;
+        boolean whistle;
+        Match(Player a,Player b,Mat mat){
+            pair=new Player[]{a,b};
+            home=new Location[]{a.getLocation(),b.getLocation()};
+            this.mat=mat;
+        }
     }
     final Map<Player,State> states=new LinkedHashMap<>();
     final Set<Match> active=new LinkedHashSet<>();
@@ -57,7 +65,7 @@ public final class Wrestling extends JavaPlugin implements Listener {
         p.setCollidable(false);
         p.setCanPickupItems(false);
         p.setFoodLevel(20);
-        p.sendMessage("§6Wrestling §f• Face a nearby rival and hold a leverage key. YUI shoulders / GHJKL hips / NM, knees. /wrestle for leaders.");
+        p.sendMessage("§6Wrestling §f• Click a nearby rival to start. YUI shoulders / GHJKL hips / NM, knees. /wrestle for leaders.");
     }
     @EventHandler public void join(PlayerJoinEvent e){ enter(e.getPlayer()); }
     @EventHandler public void quit(PlayerQuitEvent e){
@@ -68,13 +76,25 @@ public final class Wrestling extends JavaPlugin implements Listener {
             m.bout.end(m.pair[0]==p?1:0,"Forfeit");
             finish(m);
         }
-        states.remove(p);
+        if(!Bukkit.isStopping())states.remove(p);
     }
     @EventHandler public void damage(EntityDamageEvent e){
         if(e.getEntity() instanceof Player || e instanceof EntityDamageByEntityEvent hit && hit.getDamager() instanceof Player)e.setCancelled(true);
     }
     @EventHandler public void use(PlayerInteractEvent e){ e.setCancelled(true); }
-    @EventHandler public void interact(PlayerInteractEntityEvent e){ e.setCancelled(true); }
+    @EventHandler public void interact(PlayerInteractEntityEvent e){
+        e.setCancelled(true);
+        if(e.getRightClicked() instanceof Player q)engage(e.getPlayer(),q);
+    }
+    @EventHandler public void attack(PrePlayerAttackEntityEvent e){
+        e.setCancelled(true);
+        if(e.getAttacked() instanceof Player q)engage(e.getPlayer(),q);
+    }
+    @EventHandler public void waitForWhistle(PlayerMoveEvent e){
+        State s=states.get(e.getPlayer());
+        if(s!=null && s.match!=null && clock<s.match.start && !(e instanceof PlayerTeleportEvent))
+            e.setTo(s.match.mat.mark(s.match.pair[0]==e.getPlayer()?0:1));
+    }
     @EventHandler public void pickup(EntityPickupItemEvent e){ if(e.getEntity() instanceof Player)e.setCancelled(true); }
     @EventHandler public void drop(PlayerDropItemEvent e){ e.setCancelled(true); }
     @EventHandler public void hunger(FoodLevelChangeEvent e){ e.setCancelled(true); }
@@ -82,30 +102,50 @@ public final class Wrestling extends JavaPlugin implements Listener {
 
     boolean ready(Player p){
         State s=states.get(p);
-        return s.match==null && s.cooldown<=clock && p.getGameMode()==GameMode.ADVENTURE && !p.isInsideVehicle() && !p.isDead();
+        return s!=null && s.match==null && s.cooldown<=clock && p.getGameMode()==GameMode.ADVENTURE && !p.isInsideVehicle() && !p.isDead();
     }
-    double angle(Player p,Vector axis){
-        double yaw=Math.toRadians(p.getYaw());
-        return Math.atan2(axis.getX()*Math.cos(yaw)+axis.getZ()*Math.sin(yaw),
-            -axis.getX()*Math.sin(yaw)+axis.getZ()*Math.cos(yaw));
-    }
-    void engage(Player p){
-        Player best=null;
-        double limit=2.35*2.35;
-        for(Player q:states.keySet()){
-            if(p==q || !ready(q) || q.getWorld()!=p.getWorld())continue;
-            Vector delta=q.getLocation().subtract(p.getLocation()).toVector();
-            if(delta.lengthSquared()>limit || Math.abs(delta.getY())>1.35 || Math.abs(angle(p,delta))>1.15 || !p.hasLineOfSight(q))continue;
-            best=q; limit=delta.lengthSquared();
-        }
-        if(best!=null){
-            Match m=new Match(p,best);
-            active.add(m);
-            for(Player who:m.pair){
-                states.get(who).match=m;
-                who.playSound(who.getLocation(),Sound.BLOCK_NOTE_BLOCK_BELL,1,1.5f);
+    void engage(Player p,Player q){
+        if(p==q || !ready(p) || !ready(q) || p.getWorld()!=q.getWorld() || !p.hasLineOfSight(q))return;
+        // Paper validates the interaction packet. Also enforce reach to the nearest hitbox point.
+        var box=q.getBoundingBox();
+        var eye=p.getEyeLocation().toVector();
+        var nearest=Vector.getMaximum(box.getMin(),Vector.getMinimum(box.getMax(),eye));
+        if(eye.distanceSquared(nearest)>9)return;
+        Location mid=p.getLocation().add(q.getLocation()).multiply(.5);
+        for(Match other:active){
+            Location c=other.mat.center;
+            if(c.getWorld()==p.getWorld() && Math.abs(c.getBlockX()-mid.getBlockX())<=12
+                && Math.abs(c.getBlockZ()-mid.getBlockZ())<=12){
+                p.sendMessage("§eMove away from the other mat first.");
+                return;
             }
         }
+        Mat mat=Mat.create(p,q);
+        if(mat==null){
+            p.sendMessage("§eFind a clear 13 × 13 area away from other players.");
+            return;
+        }
+        Match m=new Match(p,q,mat);
+        active.add(m);
+        for(Player who:m.pair)states.get(who).match=m;
+        center(m,60);
+    }
+    void center(Match m,int delay){
+        m.start=clock+delay;
+        m.apart=0;
+        for(int i=0;i<2;i++){
+            Player p=m.pair[i];
+            Location loc=m.mat.mark(i);
+            State st=states.get(p);
+            st.yaw=Math.toRadians(loc.getYaw());
+            st.mask=0;
+            p.setVelocity(new Vector());
+            if(!p.teleport(loc)){ release(m); return; }
+            pose(p,Bout.Position.STANCE);
+        }
+    }
+    String countdown(Match m){
+        return (m.bout.exits[0]+m.bout.exits[1]==0?"Wrestling Match Beginning in ":"Restart in ")+((m.start-clock+19)/20);
     }
     Bout.Frame frame(Player p,Vector axis){
         var input=p.getCurrentInput();
@@ -134,6 +174,7 @@ public final class Wrestling extends JavaPlugin implements Listener {
         }
     }
     @Override public void onDisable(){
+        for(Match m:List.copyOf(active))release(m);
         states.keySet().forEach(this::unlock);
     }
     // Snapshots include both bodies so bystanders see the same turn as the two wrestlers.
@@ -171,7 +212,25 @@ public final class Wrestling extends JavaPlugin implements Listener {
     void simulate(Match m){
         Player a=m.pair[0], b=m.pair[1];
         Bout bout=m.bout;
-        if(a.getWorld()!=b.getWorld()){ release(m); return; }
+        if(a.getWorld()!=m.mat.center.getWorld() || b.getWorld()!=m.mat.center.getWorld()){ release(m); return; }
+        if(clock<m.start)return;
+        if(clock==m.start)m.whistle=true;
+        boolean firstOut=m.mat.outside(a),secondOut=m.mat.outside(b);
+        if(firstOut || secondOut){
+            if(firstOut && secondOut){
+                for(Player p:m.pair)p.sendMessage("§eBoth out together • neutral restart");
+                bout.control(-1);
+                bout.animation=0;
+                bout.action=Bout.Action.NONE;
+            }else{
+                int i=firstOut?0:1;
+                bout.exit(i);
+                if(bout.winner>=0){ finish(m); return; }
+                for(Player p:m.pair)p.sendMessage("§e"+m.pair[i].getName()+" out • "+m.pair[1-i].getName()+" +"+bout.exits[i]+" stalling");
+            }
+            center(m,20);
+            return;
+        }
         Vector delta=b.getLocation().subtract(a.getLocation()).toVector();
         if(delta.lengthSquared()>16 || Math.abs(delta.getY())>1.65 || !a.hasLineOfSight(b)){
             if(++m.apart>=12){
@@ -199,7 +258,13 @@ public final class Wrestling extends JavaPlugin implements Listener {
     }
     void release(Match m){
         active.remove(m);
-        for(Player p:m.pair){
+        m.mat.clear();
+        for(int i=0;i<2;i++){
+            Player p=m.pair[i];
+            if(p.isOnline() && p.getWorld()==m.mat.center.getWorld()){
+                p.setVelocity(new Vector());
+                p.teleport(m.home[i]);
+            }
             State s=states.get(p);
             unlock(p);
             s.match=null; s.mask=0; s.cooldown=clock+80;
@@ -236,13 +301,14 @@ public final class Wrestling extends JavaPlugin implements Listener {
     }
     String hud(Player p,State s){
         if(out(p))return "OUT  /  Spectating until round reset";
-        if(s.match==null)return s.cooldown>clock?"Resetting stance…":"Face a rival • Hold to engage\nY U I   shoulders     G H J K L   hips     N M ,   knees";
+        if(s.match==null)return s.cooldown>clock?"Resetting stance…":"Click a rival to wrestle\nY U I   shoulders     G H J K L   hips     N M ,   knees";
         Match m=s.match;
         Bout b=m.bout;
         int i=m.pair[0]==p?0:1;
+        if(clock<m.start)return countdown(m)+"\n"+(m.bout.exits[0]+m.bout.exits[1]==0?"Stay inside the black circle":b.call);
         Bout.Body me=b.body[i];
         String role=b.top<0?"NEUTRAL":b.top==i?"TOP":"BOTTOM";
-        return role+" • "+b.position(i)+"   "+b.points[i]+" : "+b.points[1-i]+"   "+m.pair[1-i].getName()+"   "+(b.ticks>=2400?"OT":(2400-b.ticks+19)/20+"s")
+        return (clock-m.start<12?"GO! ":"")+role+" • "+b.position(i)+"   "+b.points[i]+" : "+b.points[1-i]+"   "+m.pair[1-i].getName()+"   "+(b.ticks>=2400?"OT":(2400-b.ticks+19)/20+"s")+"   Exits "+b.exits[i]+"–"+b.exits[1-i]
             +"\nBase "+(int)(me.balance*100)+"%   Gas "+(int)(me.energy*100)+"%   "
             +(b.top<0?"Control "+(int)((i==0?1:-1)*b.edge*100/24)+"%":
                 "Turn "+(int)b.roll+"   NF "+Math.min(4,b.near/20)+"   PIN "+b.flat+"/40")
@@ -251,21 +317,22 @@ public final class Wrestling extends JavaPlugin implements Listener {
     void step(){
         clock++;
         for(State s:states.values())if(clock-s.last>9)s.mask=0;
-        for(Player p:states.keySet())if(ready(p) && states.get(p).mask!=0)engage(p);
         for(Match m:List.copyOf(active))simulate(m);
         if(clock%2!=0)return;
         String poses=snapshot();
         states.forEach((p,s)->{
             String message=hud(p,s)+"\n\n"+leaders;
-            if(s.match!=null){
+            if(s.match!=null && clock>=s.match.start){
                 Bout b=s.match.bout;
                 Bout.Body me=b.body[s.match.pair[0]==p?0:1];
                 message+="\t"+(int)(100*me.side/me.base)+" "+(int)(100*me.lean/me.base)+" "+b.flat;
             }
-            if(s.match==null)message+="\t";
+            if(s.match==null || clock<s.match.start)message+="\t";
             message+="\t"+poses;
+            if(s.match!=null && s.match.whistle)message+="\twhistle";
             p.sendPluginMessage(this,CHANNEL,message.getBytes(StandardCharsets.UTF_8));
         });
+        for(Match m:active)m.whistle=false;
     }
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args){
         if(args.length==1 && args[0].equalsIgnoreCase("reset") && sender.hasPermission("wrestling.reset")){

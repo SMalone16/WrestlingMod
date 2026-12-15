@@ -96,6 +96,28 @@ public final class Bout {
     }
     boolean nearPaid;
 
+    final int[] exits=new int[2];
+    // The outer edge of the painted tile is the scoring boundary.
+    static boolean outside(int x,int z){ return Math.hypot(x,z)>5.5; }
+    static boolean ring(int x,int z){ return !outside(x,z) && Math.hypot(x,z)>=4.5; }
+    void exit(int i){
+        if(winner>=0)return;
+        if(++exits[i]>=3){
+            end(1-i,"Forfeit • three exits");
+            return;
+        }
+        score(1-i,exits[i],"Stalling");
+        control(-1);
+        action=Action.NONE;
+        animation=0;
+        for(int j=0;j<2;j++){
+            double energy=body[j].energy;
+            body[j]=new Body();
+            body[j].energy=energy;
+        }
+        decide();
+    }
+
     void score(int i,int amount,String name) {
         points[i]+=amount;
         call=name+" +"+amount;
@@ -142,6 +164,9 @@ public final class Bout {
             score(top,Math.min(4,near/20),"Near fall");
             nearPaid=true;
         }
+        decide();
+    }
+    void decide(){
         int lead=points[0]-points[1];
         if(Math.abs(lead)>=15 && near==0) end(lead>0?0:1,"Technical fall");
         else if(ticks>=2400 && lead!=0) end(lead>0?0:1,ticks==2400?"Decision":"Sudden victory");

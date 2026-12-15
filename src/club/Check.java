@@ -8,6 +8,23 @@ public class Check {
         while(ticks-->0)b.tick(key(a),key(d));
     }
     public static void main(String[] args){
+        assert Bout.ring(5,0) && Bout.ring(-4,3) && !Bout.ring(0,0);
+        assert !Bout.outside(5,2) && Bout.outside(5,3) && Bout.outside(-6,0);
+        Bout test=new Bout();
+        test.ticks=512;
+        test.control(0);
+        test.flat=16;
+        test.exit(0);
+        assert test.points[1]==1 && test.top==-1 && test.flat==0 && test.ticks==512;
+        test.exit(1);
+        test.exit(0);
+        assert test.points[0]==1 && test.points[1]==3 && test.winner==-1;
+        test.exit(0);
+        assert test.winner==1 && test.points[1]==3 && test.finish.contains("Forfeit");
+        test=new Bout();
+        test.ticks=2401;
+        test.exit(1);
+        assert test.winner==0;
         Bout b=new Bout();
         run(b,'j','j',60);
         assert b.top==-1 && b.edge==0;
