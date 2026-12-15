@@ -29,9 +29,11 @@ public class Check {
         check(b.phase==Bout.Phase.NEUTRAL&&b.points[0]==0,"fake is setup only");
         run(b,LEFT,BRACE,100);
         check(b.phase==Bout.Phase.NEUTRAL,"hips back stops throw");
-        run(b,SHOT,SPRAWL,80);
-        check(b.phase!=Bout.Phase.NEUTRAL||b.points[1]>0,"sprawl creates a counter opportunity");
-        check(b.points[0]==0,"sprawl prevents original shot score");
+        final Bout sprawl=new Bout();
+        until(sprawl,SHOT,SPRAWL,60,()->sprawl.phase==Bout.Phase.SCRAMBLE,"sprawl creates a counter opportunity");
+        check(sprawl.initiator==1&&sprawl.points[0]==0,"sprawl prevents original shot score");
+        until(sprawl,REST,SHOT,80,()->sprawl.top==1,"sprawl followed by capture");
+        check(sprawl.points[1]==3,"counter takedown");
         final Bout shot=new Bout();
         until(shot,SHOT,REST,90,()->shot.top==0,"shot to control");
         check(shot.points[0]==3,"one takedown");
