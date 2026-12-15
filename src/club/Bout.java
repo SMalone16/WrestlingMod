@@ -42,11 +42,13 @@ public final class Bout {
         }
     }
     final Body[] body={new Body(),new Body()};
-    final int[] points=new int[2];
+    final int[] points=new int[2], exits=new int[2];
     int top=-1, winner=-1, ticks, near, flat, recovery, quiet;
     double edge, roll, spin, rebound;
     String call="Neutral", finish="";
-    int calledAt;
+    int calledAt=-100;
+    enum Phase { NEUTRAL, SCRAMBLE, RIDE, PIN }
+    Phase phase=Phase.NEUTRAL;
     enum Action { NONE, THROW, FINISH, SWITCH, STAND }
     enum Position {
         STANCE, TIE, SHOT, SPRAWL, LOAD, LIFT, AIR, DRIVE, LAND,
@@ -59,17 +61,103 @@ public final class Bout {
             };
         }
     }
+    enum Move { REST, TIE, THROW, FAKE, SHOT, SPRAWL, BRACE, CIRCLE, POST, RIDE, TURN,
+        ANKLE, PEEL, BASE, STAND, SWITCH, CLEAR, CAPTURE, ROLL, COVER, BRIDGE }
+    static final int HIGH=7, MID=248, LOW=1792;
+    static final int CENTER=(1<<1)|(1<<5)|(1<<9);
+    final Move[] moves={Move.REST,Move.REST};
+    final double[] setup={0,0}, attempts={0,0};
+    final Move[] previous={Move.REST,Move.REST};
     Action action=Action.NONE;
-    int animation, duration, actor, direction;
-    double[] winding={0,0};
-
-    void transition(Action next,int i,int length,double sign){
-        actor=i;
-        direction=sign<0?-1:1;
-        action=next;
-        duration=animation=length;
+    int animation,duration,actor,direction=1;
+    int priorTop=-1, initiator, scrambleAge, grace;
+    double momentum, standProgress;
+    boolean thrown, nearPaid;
+    static boolean has(Frame f,int mask){return (f.keys & mask)!=0;}
+    static boolean wide(Frame f,int row){return has(f,row & ~CENTER);}
+    static boolean forward(Frame f){return f.forward>.5;}
+    static boolean back(Frame f){return f.forward<-.5;}
+    static boolean lateral(Frame f){return Math.abs(f.strafe)>.5;}
+    static double side(Frame f){
+        double sum=0;
+        for(int k=0;k<11;k++)if((f.keys & (1<<k))!=0)sum+=X[k];
+        return sum;
     }
-    double progress(){ return animation==0?0:1-(double)animation/duration; }
+    static int sign(double d){return d<0?-1:1;}
+    static boolean sameSide(Frame f){return lateral(f) && side(f)*f.strafe>0;}
+    static double gas(Body b){return .70+.30*b.energy;}
+    void say(String s){call=s;calledAt=ticks;}
+    void transition(Action next,int i,int length,double sign){
+        actor=i;direction=sign(sign);action=next;duration=animation=length;
+    }
+    double progress(){return animation==0?0:1-(double)animation/duration;}
+    String role(int i){
+        return switch(phase){
+            case NEUTRAL -> "NEUTRAL";
+            case SCRAMBLE -> "SCRAMBLE / FUNK";
+            case RIDE -> top==i?"REFEREE'S TOP":"REFEREE'S BOTTOM";
+            case PIN -> top==i?"PINNING • TOP":"PINNING • DEFEND";
+        };
+    }
+    String controls(int i){
+        return switch(phase){
+            case NEUTRAL -> "YUI tie | A/D + GHJKL throw | W + NM, shoot | NM, fake | D + NM, sprawl";
+            case SCRAMBLE -> "YUI post | A/D + hips roll | W + NM, capture | S + NM, clear";
+            case RIDE -> top==i?"Y/I turn | A/D + hips tilt | U/J ride | NM, ankle ride":
+                "YUI peel | W + J stand | A/D + hips switch | NM, base/clear";
+            case PIN -> top==i?"U/J/M + W cover | Y/I or wide hips turn | NM, anchor":
+                "M + S bridge | A/D + N/, or hips roll | YUI frame";
+        };
+    }
+    Move decode(int i,Frame f){
+        if(f.keys==0)return Move.REST;
+        boolean hi=has(f,HIGH),mid=has(f,MID),low=has(f,LOW);
+        return switch(phase){
+            case NEUTRAL -> {
+                if(low && back(f))yield Move.BRACE;
+                if(low && f.strafe>.5 && !forward(f))yield Move.SPRAWL;
+                if(low && forward(f))yield Move.SHOT;
+                if(mid && back(f))yield Move.BRACE;
+                if(mid && sameSide(f))yield Move.THROW;
+                if(low)yield Move.FAKE;
+                if(hi)yield Move.TIE;
+                yield Move.CIRCLE;
+            }
+            case SCRAMBLE -> {
+                if(low && back(f))yield Move.CLEAR;
+                if(mid && lateral(f))yield Move.ROLL;
+                if(low && forward(f))yield Move.CAPTURE;
+                if(hi)yield Move.POST;
+                if(low)yield Move.BASE;
+                yield Move.CIRCLE;
+            }
+            case RIDE -> {
+                if(i==top){
+                    if(wide(f,HIGH) || mid && sameSide(f))yield Move.TURN;
+                    if(low)yield Move.ANKLE;
+                    yield Move.RIDE;
+                }
+                if(mid && lateral(f) && wide(f,MID))yield Move.SWITCH;
+                if(mid && has(f,1<<5) && forward(f))yield Move.STAND;
+                if(low && lateral(f))yield Move.CLEAR;
+                if(low)yield Move.BASE;
+                if(hi)yield Move.PEEL;
+                yield Move.BASE;
+            }
+            case PIN -> {
+                if(i==top){
+                    if(wide(f,HIGH) || mid && sameSide(f))yield Move.TURN;
+                    if(has(f,CENTER) && !wide(f,HIGH|MID|LOW))yield Move.COVER;
+                    if(low)yield Move.ANKLE;
+                    yield Move.RIDE;
+                }
+                if(lateral(f) && (low || mid))yield Move.ROLL;
+                if(low && back(f) || has(f,1<<9))yield Move.BRIDGE;
+                if(hi)yield Move.POST;
+                yield Move.BASE;
+            }
+        };
+    }
     Position position(int i){
         boolean mover=i==actor;
         if(animation>0)return switch(action){
@@ -79,145 +167,228 @@ public final class Bout {
             case STAND -> mover?Position.RISE:Position.RELEASE;
             default -> Position.STANCE;
         };
-        Body me=body[i], other=body[1-i];
-        if(top<0){
-            if(Math.abs(winding[i])>2.5)return Position.LOAD;
-            if(me.level<-.38)return Position.SHOT;
-            if(other.level<-.45 && me.force>.24 && me.level>=0)return Position.SPRAWL;
-            return me.force>.05?Position.TIE:Position.STANCE;
-        }
-        double tilt=Math.abs(roll);
-        if(top==i)return tilt>=55?Position.COVER:Math.abs(me.twist)>.22?Position.TURN:Position.RIDE;
-        if(flat>0)return Position.FLAT;
-        if(tilt>=55 && me.force>.32)return Position.BRIDGE;
-        if(tilt>=75)return Position.BACK;
-        if(tilt>=22)return Position.SIDE;
-        return recovery>0 || rebound>1 || me.force>.26?Position.BASE:Position.BELLY;
+        Move m=moves[i];
+        return switch(phase){
+            case NEUTRAL -> switch(m){
+                case TIE -> Position.TIE;
+                case THROW -> Position.LOAD;
+                case SHOT,FAKE -> Position.SHOT;
+                case SPRAWL,BRACE -> Position.SPRAWL;
+                default -> Position.STANCE;
+            };
+            case SCRAMBLE -> switch(m){
+                case ROLL -> Position.ROLLED;
+                case CAPTURE -> Position.DRIVE;
+                case CLEAR,POST,BASE -> Position.BASE;
+                default -> Position.BELLY;
+            };
+            case RIDE -> i==top?(m==Move.TURN?Position.TURN:Position.RIDE):
+                (m==Move.STAND?Position.RISE:m==Move.SWITCH?Position.SWITCH:
+                    m==Move.REST?Position.BELLY:Position.BASE);
+            case PIN -> i==top?Position.COVER:
+                flat>0?Position.FLAT:m==Move.BRIDGE?Position.BRIDGE:
+                Math.abs(roll)>=75?Position.BACK:Position.SIDE;
+        };
     }
-    boolean nearPaid;
-
-    final int[] exits=new int[2];
-    // The outer edge of the painted tile is the scoring boundary.
-    static boolean outside(int x,int z){ return Math.hypot(x,z)>5.5; }
-    static boolean ring(int x,int z){ return !outside(x,z) && Math.hypot(x,z)>=4.5; }
+    static boolean outside(int x,int z){return Math.hypot(x,z)>5.5;}
+    static boolean ring(int x,int z){return !outside(x,z)&&Math.hypot(x,z)>=4.5;}
     void exit(int i){
         if(winner>=0)return;
-        if(++exits[i]>=3){
-            end(1-i,"Forfeit • three exits");
-            return;
-        }
+        if(++exits[i]>=3){end(1-i,"Forfeit • three exits");return;}
+        settleNear();
         score(1-i,exits[i],"Stalling");
         control(-1);
-        action=Action.NONE;
-        animation=0;
         for(int j=0;j<2;j++){
             double energy=body[j].energy;
-            body[j]=new Body();
-            body[j].energy=energy;
+            body[j]=new Body();body[j].energy=energy;
         }
         decide();
     }
-
-    void score(int i,int amount,String name) {
-        points[i]+=amount;
-        call=name+" +"+amount;
-        calledAt=ticks;
+    void score(int i,int amount,String name){points[i]+=amount;say(name+" +"+amount);}
+    void clearAttempts(){
+        for(int i=0;i<2;i++){attempts[i]=0;previous[i]=Move.REST;}
+        recovery=0;rebound=0;edge=0;standProgress=0;
     }
-    void control(int i) {
-        top=i;
-        roll=spin=edge=rebound=0;
-        near=flat=recovery=quiet=0;
-        winding[0]=winding[1]=0;
-        nearPaid=false;
+    void control(int i){
+        top=i;phase=i<0?Phase.NEUTRAL:Phase.RIDE;
+        priorTop=-1;roll=spin=edge=rebound=0;
+        near=flat=recovery=quiet=0;nearPaid=false;
+        setup[0]=setup[1]=0;clearAttempts();
+        action=Action.NONE;animation=0;grace=4;
+        moves[0]=moves[1]=Move.REST;
     }
-    void end(int i,String reason) { winner=i; finish=reason; }
-
-    public void tick(Frame a,Frame b) {
+    void end(int i,String reason){winner=i;finish=reason;}
+    void settleNear(){
+        if(top>=0 && near>=40 && !nearPaid){score(top,Math.min(4,near/20),"Near fall");nearPaid=true;}
+        near=flat=0;
+    }
+    void startScramble(int i,boolean launch,int dir,int oldTop,double seed){
+        priorTop=oldTop;initiator=i;thrown=launch;direction=dir;
+        top=-1;phase=Phase.SCRAMBLE;scrambleAge=0;
+        momentum=(i==0?1:-1)*seed;edge=momentum;
+        roll=spin=0;clearAttempts();edge=momentum;grace=0;
+        if(launch)transition(Action.THROW,i,14,dir);
+        else {action=Action.NONE;animation=0;}
+        say(launch?"Throw in motion • roll through or secure control":"Scramble • secure control or clear");
+    }
+    void resolveScramble(int i,boolean clear){
+        int old=priorTop;boolean launch=thrown;int dir=direction;
+        if(clear){
+            if(old>=0)score(1-old,1,"Escape");else say("Back to neutral");
+            int bottom=old>=0?1-old:initiator;
+            control(-1);
+            transition(Action.STAND,bottom,8,dir);
+            return;
+        }
+        if(old<0)score(i,3,launch&&i==initiator?"Throw":"Takedown");
+        else if(i!=old)score(i,2,"Reversal");
+        else say("Ride recovered");
+        boolean expose=launch&&i==initiator&&Math.abs(momentum)>=24;
+        control(i);
+        if(expose){phase=Phase.PIN;roll=dir*65;near=0;}
+        transition(old>=0&&i!=old?Action.SWITCH:Action.FINISH,i,6,dir);
+    }
+    public void tick(Frame a,Frame b){
         if(winner>=0)return;
         ticks++;
-        body[0].load(a); body[1].load(b);
-        body[0].integrate(body[1],a); body[1].integrate(body[0],b);
+        Frame[] f={a,b};
+        for(int i=0;i<2;i++)body[i].load(f[i]);
+        for(int i=0;i<2;i++)body[i].integrate(body[1-i],f[i]);
         if(animation>0 && --animation==0)action=Action.NONE;
-        if(action==Action.THROW){
-            // During flight neither side can score back points. A low post reduces exposure on landing.
-            if(animation==1){
-                Body defender=body[1-top];
-                roll=direction*(68-35*defender.force*Math.max(0,-defender.level));
+        for(int i=0;i<2;i++)moves[i]=decode(i,f[i]);
+        if(grace>0)grace--;
+        else if(animation==0 || phase==Phase.SCRAMBLE){
+            switch(phase){
+                case NEUTRAL -> neutral(f);
+                case SCRAMBLE -> scramble(f);
+                case RIDE -> ride(f);
+                case PIN -> pin(f);
             }
-        } else if(top<0) {
-            wind(0,a); wind(1,b);
-            double torqueLead=(Math.abs(winding[0])*(1-body[1].balance)-Math.abs(winding[1])*(1-body[0].balance))*.35;
-            edge=clip(edge*.975+torqueLead+body[0].attack(body[1])-body[1].attack(body[0]),40);
-            if(Math.abs(edge)>=24) {
-                int i=edge>0?0:1;
-                boolean launch=Math.abs(winding[i])>4 && body[1-i].balance<.78;
-                double sign=launch?winding[i]:body[i].twist;
-                score(i,3,launch?"Throw":"Takedown");
-                control(i);
-                transition(launch?Action.THROW:Action.FINISH,i,launch?14:6,sign);
-            }
-        } else {
-            ride(top==0?b:a);
         }
         if(winner>=0)return;
-        if(ticks==2400 && near>=40 && !nearPaid){
-            score(top,Math.min(4,near/20),"Near fall");
-            nearPaid=true;
-        }
+        if(ticks==2400 && phase==Phase.PIN)settleNear();
         decide();
     }
     void decide(){
         int lead=points[0]-points[1];
-        if(Math.abs(lead)>=15 && near==0) end(lead>0?0:1,"Technical fall");
-        else if(ticks>=2400 && lead!=0) end(lead>0?0:1,ticks==2400?"Decision":"Sudden victory");
+        if(Math.abs(lead)>=15 && phase!=Phase.PIN)end(lead>0?0:1,"Technical fall");
+        else if(ticks>=2400 && lead!=0)end(lead>0?0:1,ticks==2400?"Decision":"Sudden victory");
     }
-    void wind(int i,Frame input){
-        Body b=body[i];
-        // Build signed angular impulse only by circling WITH an off-center upper tie.
-        double arm=b.reach*input.strafe>0 && b.level>-.2 ? b.twist*(.8+.45*b.level) : 0;
-        winding[i]=winding[i]*.89+arm;
+    void neutral(Frame[] f){
+        double[] power=new double[2];
+        for(int i=0;i<2;i++){
+            Move m=moves[i],opp=moves[1-i];
+            Body me=body[i],other=body[1-i];
+            setup[i]=Math.max(0,Math.min(1,setup[i]+(m==Move.TIE?.035:m==Move.FAKE?.022:-.012)));
+            if(m==Move.THROW){
+                power[i]=(1.05+.45*setup[i]+.25*(1-other.balance))*gas(me);
+                if(opp==Move.BRACE || opp==Move.SPRAWL)power[i]=0;
+                if(lateral(f[1-i]) && f[i].strafe*f[1-i].strafe<0)power[i]*=.70;
+            }else if(m==Move.SHOT){
+                power[i]=(1.45+.30*setup[i])*gas(me);
+                if(opp==Move.SPRAWL || opp==Move.BRACE)power[i]=0;
+            }else if(m==Move.SPRAWL && opp==Move.SHOT)power[i]=1.8*gas(me);
+            if(m!=previous[i])attempts[i]=0;
+            previous[i]=m;
+        }
+        for(int i=0;i<2;i++){
+            attempts[i]=Math.max(0,attempts[i]+(power[i]>0?power[i]-power[1-i]*.75:-2));
+        }
+        edge=clip((attempts[0]-attempts[1])*1.5,24);
+        for(int i=0;i<2;i++)if(attempts[i]>=15 && attempts[i]>attempts[1-i]+4){
+            Move m=moves[i];
+            startScramble(i,m==Move.THROW,sign(lateral(f[i])?f[i].strafe:side(f[i])),-1,12);
+            return;
+        }
     }
-    void ride(Frame bottomFrame) {
+    double scramblePower(int i,Frame f){
+        Move m=moves[i],opp=moves[1-i];
+        double p=switch(m){
+            case CAPTURE -> 1.45;
+            case ROLL -> 1.35;
+            case POST -> .80;
+            case CLEAR -> .95;
+            case BASE -> .45;
+            default -> 0;
+        };
+        if(m==Move.CAPTURE && opp==Move.CLEAR)p*=.35;
+        if(m==Move.ROLL && opp==Move.POST)p*=.55;
+        if(thrown && i!=initiator && m==Move.ROLL && f.strafe*direction<0)p+=1.05;
+        return p*gas(body[i]);
+    }
+    void scramble(Frame[] f){
+        scrambleAge++;
+        double diff=scramblePower(0,f[0])-scramblePower(1,f[1]);
+        momentum=clip(momentum*.985+diff,40);edge=clip(momentum,24);
+        // Clearing is a route out, not a takedown. A roll can reverse the lead.
+        int clearing=moves[0]==Move.CLEAR?0:moves[1]==Move.CLEAR?1:-1;
+        if(clearing>=0 && (priorTop<0 || clearing!=priorTop)
+            && moves[1-clearing]!=Move.CAPTURE && scrambleAge>=12){
+            recovery++;
+            if(recovery>=10 && animation==0){resolveScramble(clearing,true);return;}
+        }else recovery=Math.max(0,recovery-2);
+        if(animation==0 && scrambleAge>=14 && Math.abs(momentum)>=24){
+            resolveScramble(momentum>0?0:1,false);return;
+        }
+        if(scrambleAge>=80){
+            if(priorTop>=0)resolveScramble(priorTop,false);
+            else {control(-1);say("No control • neutral");}
+        }
+    }
+    void ride(Frame[] f){
         int bottom=1-top;
-        Body t=body[top], d=body[bottom];
-        // Opponents face each other. Matching local sides counters the turn.
-        double turn=t.twist*(1+.44*t.level);
-        double counter=d.twist*(1+.44*Math.abs(d.level));
-        double torque=turn-clip(counter,Math.abs(turn)+Math.abs(roll)*.008);
-        double cover=t.force*(1-.74*Math.abs(t.reach))*(1-.32*t.level);
-        double post=d.force*(1-.38*d.level);
-        double restoring=.004+.012*post+Math.max(0,.45-t.force)*.03;
-        spin=.81*spin+torque*.96-roll*restoring;
-        roll=clip(roll+spin,100);
-        if(Math.abs(roll)>=100)spin=0;
-        // A turn exposes the back. Centered pressure must then settle both shoulders.
-        if(Math.abs(roll)>=55 && cover>.52 && cover>post+.15) {
-            roll=Math.copySign(Math.min(100,Math.abs(roll)+3.5*cover),roll);
-            spin*=.45;
-        }
+        Move t=moves[top],d=moves[bottom];
+        double pressure=switch(t){case RIDE -> 1.15;case ANKLE -> 1.0;case TURN -> .65;default -> .15;};
+        pressure*=gas(body[top]);
+        if(forward(f[top]) && (t==Move.RIDE || t==Move.ANKLE))pressure+=.65;
+        if(t==Move.TURN){
+            double dir=side(f[top]);if(dir==0)dir=f[top].strafe;
+            double counter=(d==Move.BASE || d==Move.PEEL || d==Move.CLEAR)?1.8:.25;
+            if(lateral(f[bottom]) && f[bottom].strafe*dir<0)counter+=.85;
+            roll=clip(roll+sign(dir)*Math.max(0,3.0*gas(body[top])-counter),100);
+        }else roll*=.91;
         if(Math.abs(roll)>=55){
-            near++;
-            flat=Math.abs(roll)>=88 && cover>.53 && cover>post+.15 && Math.abs(t.reach)<.37 ? flat+1:0;
-            if(flat>=40){ end(top,"Pin"); return; }
-        } else {
-            flat=0;
-            if(near>0) {
-                if(near>=40 && !nearPaid){
-                    score(top,Math.min(4,near/20),"Near fall");
-                    nearPaid=true;
-                }
-                near=0;
-                quiet=12;
-            }
-            if(quiet>0)quiet--;
-            if(Math.abs(roll)<25 && quiet==0)nearPaid=false;
+            phase=Phase.PIN;near=flat=0;nearPaid=false;clearAttempts();grace=2;
+            say("Back exposed • cover or bridge");return;
         }
-        // Build a base for space or commit to a rotating switch underneath.
-        if(Math.abs(roll)<43 && quiet==0){
-            recovery=Math.max(0,recovery+(Math.abs(d.reach)<.45 && post+.38*Math.max(0,-bottomFrame.forward)>cover+.32?1:-2));
-            rebound=Math.max(0,rebound*.975+Math.abs(d.twist)*(1-.55*d.level)-cover*.82-.16);
-            if(rebound>12){ score(bottom,2,"Reversal"); control(bottom); transition(Action.SWITCH,bottom,10,d.twist); }
-            else if(recovery>=27){ score(bottom,1,"Escape"); control(-1); transition(Action.STAND,bottom,8,d.twist); }
-        } else { recovery=0; rebound=0; }
+        double stand=d==Move.STAND?Math.max(0,1.65-pressure):0;
+        double turn=d==Move.SWITCH?Math.max(0,1.75-pressure):0;
+        // Establish a base/peel first for an easier stand; ankle rides counter leg clears.
+        if(d==Move.PEEL || d==Move.BASE || d==Move.CLEAR)
+            setup[bottom]=Math.min(1,setup[bottom]+(t==Move.ANKLE&&d==Move.CLEAR?.008:.04));
+        else if(d!=Move.STAND && d!=Move.SWITCH)setup[bottom]*=.97;
+        if(d==Move.STAND){
+            standProgress=Math.max(0,standProgress+(stand>0?stand*(1+setup[bottom]):-1));
+            rebound=0;
+            if(standProgress>=22){score(bottom,1,"Escape");control(-1);transition(Action.STAND,bottom,8,1);}
+        }else if(d==Move.SWITCH){
+            rebound=Math.max(0,rebound+(turn>0?turn*(1+setup[bottom]):-1));standProgress=0;
+            if(rebound>=14)startScramble(bottom,false,sign(f[bottom].strafe),top,8);
+        }else{standProgress=Math.max(0,standProgress-2);rebound=Math.max(0,rebound-1);}
+    }
+    void pin(Frame[] f){
+        int bottom=1-top;
+        Move t=moves[top],d=moves[bottom];
+        double cover=(t==Move.COVER?(forward(f[top])?2.65:2.05):t==Move.TURN?1.25:t==Move.ANKLE?.8:.15)*gas(body[top]);
+        double escape=(switch(d){case BRIDGE -> 2.4;case ROLL -> 2.65;case POST -> 1.45;case BASE -> .8;default -> .25;})*gas(body[bottom]);
+        if(d==Move.ROLL && f[bottom].strafe*roll<0)escape+=.55;
+        double delta=cover-escape;
+        roll=sign(roll)*Math.max(0,Math.min(100,Math.abs(roll)+delta*1.8));
+        if(Math.abs(roll)<55){
+            boolean earned=near>=40 && !nearPaid;
+            settleNear();phase=Phase.RIDE;clearAttempts();nearPaid=false;grace=4;
+            if(!earned)say("Back clear • referee's position");return;
+        }
+        near++;
+        flat=Math.abs(roll)>=88 && t==Move.COVER && delta>.35?flat+1:0;
+        if(flat>=40)end(top,"Pin");
+    }
+    // The game adapter calls this for a physical break in contact.
+    void separate(){
+        if(winner>=0)return;
+        settleNear();
+        int controller=phase==Phase.SCRAMBLE?priorTop:top;
+        if(controller>=0)score(1-controller,1,"Escape");
+        control(-1);decide();
     }
 }
