@@ -4,7 +4,7 @@ Open-world folkstyle for the TigerCraft classroom browser and Paper 1.21.11. Two
 
 ## Start a round
 
-1. In [TigerCraft](https://github.com/SMalone16/mc-web-client2026/tree/wrestling) use the `wrestling` branch or a version of `tigercraft` containing its changes. Run `bash startup.sh --lab wrestling` or choose **16** in the picker. Start with a fresh session if an earlier plugin revision is pinned.
+1. In [TigerCraft](https://github.com/SMalone16/mc-web-client2026/tree/wrestling) use the `wrestling` branch or a version of `tigercraft` containing its changes. Run `bash startup.sh --lab wrestling` or choose **18** in the picker. Start with a fresh session if an earlier plugin revision is pinned.
 2. Open the usual port 8080 link. Left- or right-click a player within normal reach (up to three blocks from your eyes to their hitbox). Either player can start the match immediately. You get 2.5 seconds of protection on join and four seconds after a bout.
 3. Use `/wrestle` for standings. Run `wrestle reset` in the Paper console to end current bouts without scoring them, bring everyone back to spawn and clear eliminations, including offline players. Season totals survive. A new launcher SESSION starts fresh.
 
