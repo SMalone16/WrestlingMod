@@ -207,7 +207,8 @@ public final class Bout {
                     yield Move.RIDE;
                 }
                 if(lateral(f) && (low || mid))yield Move.ROLL;
-                if(low && back(f) || has(f,1<<9))yield Move.BRIDGE;
+                // A held leg post must not become a bridge on exposure.
+                if(low && back(f))yield Move.BRIDGE;
                 if(hi)yield Move.POST;
                 yield Move.BASE;
             }

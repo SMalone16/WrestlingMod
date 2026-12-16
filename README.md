@@ -1,14 +1,14 @@
-# WrestlingMod 1.5 — Reading pressure in 3D
+# WrestlingMod 1.5.1 — Reading pressure in 3D
 
 Open-world folkstyle for the TigerCraft classroom browser and Paper 1.21.11. Two players can tie up anywhere with clear sight and solid footing. Up to ten pairs can wrestle independently in a 20-player session.
 
 ## Start a round
 
-1. In [TigerCraft](https://github.com/SMalone16/mc-web-client2026/tree/wrestling) use the `wrestling` branch or a version of `tigercraft` containing its changes. Run `bash startup.sh --lab wrestling` or choose **18** in the picker. Start with a fresh session if an earlier plugin revision is pinned.
+1. In [TigerCraft](https://github.com/SMalone16/mc-web-client2026/tree/tigercraft) use the `tigercraft` branch. Run `bash startup.sh --lab wrestling` or choose **18** in the picker. Start with a fresh session if an earlier plugin revision is pinned.
 2. Open the usual port 8080 link. Left- or right-click a player within normal reach (up to three blocks from your eyes to their hitbox). Either player can start the match immediately. You get 2.5 seconds of protection on join and four seconds after a bout.
 3. Use `/wrestle` for standings. Run `wrestle reset` in the Paper console to end current bouts without scoring them, bring everyone back to spawn and clear eliminations, including offline players. Season totals survive. A new launcher SESSION starts fresh.
 
-TigerCraft option 18 builds 1.5 from pinned source using JDK 21 and Paper libraries. The older standalone JAR in dist is 1.4. For a standalone 1.5 build use the build instructions below. The plugin needs the matching browser input handler for keyboard controls and the HUD. Use a dedicated session. This activity changes everyone to Adventure, blocks item use, pickups, drops, hunger and player combat, and makes pinned players spectators. It does not delete anyone's inventory. The launcher isolates wrestling from other activities.
+TigerCraft option 18 builds 1.5.1 from pinned source using JDK 21 and Paper libraries. The older standalone JAR in dist is 1.4. For a standalone 1.5 build use the build instructions below. The plugin needs the matching browser input handler for keyboard controls and the HUD. Use a dedicated session. This activity changes everyone to Adventure, blocks item use, pickups, drops, hunger and player combat, and makes pinned players spectators. It does not delete anyone's inventory. The launcher isolates wrestling from other activities.
 
 ## Stay in the circle
 
@@ -87,7 +87,8 @@ A left cowboy (A + G+H+J) can be countered after launch by D + hips because the 
 | Top | Y/I or A/D + matching wide hips | Continue the turn, not a pin count |
 | Top | Wide legs | Anchor / maintain contact |
 | Top | Other hips | Ride pressure |
-| Bottom | M + S (or M alone) | Bridge; interrupts dominant centered pressure |
+| Bottom | M | Keep posting through exposure without bridging |
+| Bottom | S + N/M/, | Bridge to interrupt the count |
 | Bottom | A/D + hips or legs | Roll out; counter the signed exposure direction for extra leverage |
 | Bottom | Y/U/I | Frame / post |
 | Bottom | Other hips/legs | Base |

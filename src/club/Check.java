@@ -34,6 +34,12 @@ public class Check {
             run(tiredBottom,half,post,22);
             run(posted,half,post,37);
             check(tiredBottom.phase==Bout.Phase.PIN && tiredBottom.flat==0,"tired post turns without automatic pin");
+            check(tiredBottom.moves[1]==Bout.Move.BASE,"held M stays a base after exposure");
+            run(tiredBottom,half,post,45);
+            check(tiredBottom.phase==Bout.Phase.PIN && tiredBottom.flat==0 && tiredBottom.winner<0,
+                "a turn alone cannot start the fall count");
+            tiredBottom.tick(half,BRIDGE);
+            check(tiredBottom.moves[1]==Bout.Move.BRIDGE && tiredBottom.flat==0,"S + M initiates a bridge");
             check(posted.phase==Bout.Phase.RIDE && Math.abs(posted.roll)<10,"fresh post resists rotation");
             check(posted.metrics(0,2).split(" ").length==19,"sphere protocol");
         }
